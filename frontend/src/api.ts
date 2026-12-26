@@ -38,7 +38,10 @@ export type RingkasProyek = Proyek & {
   temuan_dikirim: number
   temuan_perlu_perbaikan: number
   scope_menunggu: boolean
+  temuan_saya: number
   status_laporan: Laporan['status'] | null
+  /** Jumlah target in-scope per tipe, dari scope yang sudah disetujui. */
+  aset: Partial<Record<ItemScope['tipe'], number>>
 }
 export type BarisAudit = {
   id: number
@@ -78,6 +81,7 @@ export type Temuan = IsiTemuan & {
   di_luar_scope: boolean
   penolakan_scope: PenolakanScope | null
   pembuat: string
+  dibuat_oleh: number
   evidence: { id: number; nama_file: string; keterangan: string }[]
   komentar: { id: number; penulis: string; isi: string; dibuat_pada: string }[]
 }

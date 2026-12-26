@@ -7,7 +7,7 @@ import { Memuat } from './komponen'
 import { NAMA_PERAN, pesanGalat } from './umum'
 
 const bacaHash = () => location.hash.replace(/^#/, '')
-const proyekDariHash = (hash: string) => Number(/^proyek\/(\d+)$/.exec(hash)?.[1]) || null
+const proyekDariHash = (hash: string) => Number(/^proyek\/(\d+)(?:\/|$)/.exec(hash)?.[1]) || null
 
 function Login({ info, onMasuk }: { info: string; onMasuk: (p: Pengguna) => void }) {
   const [demo, setDemo] = useState(false)
@@ -112,14 +112,14 @@ export default function App() {
           <header>
             <a href="#"><strong>PAKSI</strong></a>
             <nav>
-              <a href="#" aria-current={hash !== 'audit' ? 'page' : undefined}>Proyek</a>
+              <a href="#" aria-current={hash !== 'audit' ? 'page' : undefined}>{pengguna.peran === 'tw' ? 'Antrean' : 'Proyek'}</a>
               {pengguna.peran === 'pm' && <a href="#audit" aria-current={hash === 'audit' ? 'page' : undefined}>Jejak audit</a>}
             </nav>
             <span>{pengguna.nama} ({NAMA_PERAN[pengguna.peran]})</span>
             <button className="sekunder" onClick={keluar}>Keluar</button>
           </header>
           <main>
-            {hash === 'audit' && pengguna.peran === 'pm' ? <HalamanAudit /> : proyekId ? <HalamanProyek key={proyekId} id={proyekId} peran={pengguna.peran} /> : <DaftarProyek peran={pengguna.peran} />}
+            {hash === 'audit' && pengguna.peran === 'pm' ? <HalamanAudit /> : proyekId ? <HalamanProyek key={hash} id={proyekId} pengguna={pengguna} fokus={hash.split('/').slice(2).join('/')} /> : <DaftarProyek peran={pengguna.peran} />}
           </main>
         </>
       )}

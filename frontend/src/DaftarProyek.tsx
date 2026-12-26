@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, type Klien, type Method, type Peran, type Proyek, type RingkasProyek } from './api'
+import { AntreanTemuan } from './Antrean'
 import { GagalMuat, Kosong, Memuat } from './komponen'
 import { NAMA_METHOD, NAMA_STATUS, pesanGalat, tanggal } from './umum'
 
@@ -93,7 +94,7 @@ function KartuProyek({ p, peran }: { p: RingkasProyek; peran: Peran }) {
   const gaya = selesai ? '' : p.sisa_hari < 0 ? 'lewat' : p.sisa_hari <= MENDESAK ? 'perlu_perbaikan' : ''
   return (
     <li>
-      <a className="kartu proyek" href={`#proyek/${p.id}`}>
+      <a className={`kartu proyek ${peran}`} href={`#proyek/${p.id}`}>
         <div>
           <strong>{p.nama}</strong>
           <span className="keterangan">{p.klien} · {NAMA_METHOD[p.method]}</span>
@@ -106,15 +107,53 @@ function KartuProyek({ p, peran }: { p: RingkasProyek; peran: Peran }) {
           <span className="keterangan">Deadline</span>
           <span>{tanggal(p.deadline)} {!selesai && <span className={`label ${gaya}`}>{sisa(p.sisa_hari)}</span>}</span>
         </div>
-        <div>
-          <span className="keterangan">Temuan diterima</span>
-          <span>{p.temuan_total ? `${p.temuan_diterima} dari ${p.temuan_total}` : 'Belum ada temuan'}</span>
-        </div>
+        {peran === 'redteam' ? (
+          <div>
+            <span className="keterangan">Temuan saya</span>
+            <span>{p.temuan_saya || 'Belum ada'}</span>
+          </div>
+        ) : (
+          <div>
+            <span className="keterangan">Temuan diterima</span>
+            <span>{p.temuan_total ? `${p.temuan_diterima} dari ${p.temuan_total}` : 'Belum ada temuan'}</span>
+          </div>
+        )}
+        {peran === 'redteam' && (
+          <p className="aset">
+            {Object.entries(p.aset).map(([tipe, n]) => <span className="label" key={tipe}>{tipe.toUpperCase()} {n}</span>)}
+            {Object.keys(p.aset).length === 0 && <span className="keterangan">Scope belum disetujui</span>}
+          </p>
+        )}
         {tugas(p, peran).length > 0 && <p className="tugas"><strong>Perlu Anda kerjakan:</strong> {tugas(p, peran).join(', ')}</p>}
       </a>
     </li>
   )
 }
+
+/** Laporan yang menunggu peran ini: PM menyetujui, TW menyusun atau memperbaiki. */
+function AntreanLaporan({ proyek, pm }: { proyek: RingkasProyek[]; pm: boolean }) {
+  const isi = proyek.flatMap((p): [RingkasProyek, string][] => {
+    if (pm) return p.status_laporan === 'diajukan' ? [[p, 'Menunggu persetujuan Anda']] : []
+    if (p.status_laporan === 'dikembalikan') return [[p, 'Dikembalikan PM, perlu diperbaiki']]
+    if (p.status_laporan === 'draf') return [[p, 'Draf belum diajukan']]
+    if (p.status_laporan === null && p.temuan_diterima > 0) return [[p, `Bisa dibuat dari ${p.temuan_diterima} temuan diterima`]]
+    return []
+  })
+  return (
+    <section className="kartu">
+      <h2>{pm ? 'Laporan menunggu persetujuan' : 'Antrean laporan'}</h2>
+      {isi.length === 0 ? <Kosong judul="Tidak ada laporan yang menunggu" /> : (
+        <ul className="antrean">
+          {isi.map(([p, ket]) => (
+            <li key={p.id}><a href={`#proyek/${p.id}/laporan`}><strong>{p.nama}</strong><span className="keterangan">{ket} · deadline {tanggal(p.deadline)} ({sisa(p.sisa_hari)})</span></a></li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+const JUDUL: Record<Peran, string> = { pm: 'Semua proyek', redteam: 'Proyek saya', tw: 'Antrean kerja' }
 
 export function DaftarProyek({ peran }: { peran: Peran }) {
   const [proyek, setProyek] = useState<RingkasProyek[]>()
@@ -137,7 +176,7 @@ export function DaftarProyek({ peran }: { peran: Peran }) {
 
   return (
     <>
-      <h1>Proyek</h1>
+      <h1>{JUDUL[peran]}</h1>
       {galat && <GagalMuat pesan={galat} onCoba={() => { setGalat(''); setUlang((n) => n + 1) }} />}
       {!proyek && !galat && <Memuat teks="Memuat proyek…" />}
       {proyek?.length === 0 && (
@@ -146,6 +185,9 @@ export function DaftarProyek({ peran }: { peran: Peran }) {
       {!!proyek?.length && (
         <>
           <dl className="angka">{angka.map(([nama, n]) => <div key={nama}><dt>{nama}</dt><dd>{n}</dd></div>)}</dl>
+          {peran === 'tw' && <AntreanTemuan proyek={proyek} />}
+          {peran !== 'redteam' && <AntreanLaporan proyek={proyek} pm={pm} />}
+          {peran !== 'redteam' && <h2>{pm ? 'Status dan deadline' : 'Proyek'}</h2>}
           <ul className="daftar-proyek">{proyek.map((p) => <KartuProyek key={p.id} p={p} peran={peran} />)}</ul>
         </>
       )}

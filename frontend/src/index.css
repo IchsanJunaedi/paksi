@@ -131,3 +131,15 @@ nav a[aria-current] { font-weight: 600; background: #e8eef7; }
   .laporan { padding: 0.75rem; }
   .aksi button { flex: 1 1 100%; }
 }
+
+/* Halaman per peran */
+section, details.temuan, .form-baru { scroll-margin-top: 1rem; }
+.antrean { margin: 0; padding: 0; list-style: none; }
+.antrean li + li { border-top: 1px solid #e6eaef; }
+.antrean a { display: flex; flex-direction: column; padding: 0.75rem 0; color: inherit; text-decoration: none; }
+.antrean a:hover strong { color: #1f4e8c; text-decoration: underline; }
+.utama { margin: 0 0 1rem; }
+.aset { display: flex; flex-wrap: wrap; gap: 0.4rem; grid-column: 1 / -1; margin: 0; }
+.form-baru { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #d5dae1; }
+.form-baru h3 { margin-bottom: 1rem; }
+@media (max-width: 40rem) { .utama { width: 100%; } }

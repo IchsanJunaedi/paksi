@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, type DetailProyek, type IsiScope, type ItemScope, type Method, type Peran, type Scope } from './api'
+import { api, type DetailProyek, type IsiScope, type ItemScope, type Method, type Pengguna, type Scope } from './api'
 import { BagianLaporan } from './Laporan'
 import { DaftarTemuan } from './Temuan'
 import { GagalMuat, Kosong, Memuat, PilihFile } from './komponen'
@@ -170,7 +170,10 @@ function Tim({ proyek, sibuk, jalankan }: { proyek: DetailProyek; sibuk: boolean
   )
 }
 
-export function HalamanProyek({ id, peran }: { id: number; peran: Peran }) {
+/** fokus: 'laporan' atau 'temuan/<id>', dari tautan antrean. */
+export function HalamanProyek({ id, pengguna, fokus }: { id: number; pengguna: Pengguna; fokus: string }) {
+  const peran = pengguna.peran
+  const [membuatTemuan, setMembuatTemuan] = useState(false)
   const pm = peran === 'pm'
   const [proyek, setProyek] = useState<DetailProyek>()
   const [galat, setGalat] = useState('')
@@ -234,7 +237,7 @@ export function HalamanProyek({ id, peran }: { id: number; peran: Peran }) {
 
   return (
     <>
-      <p><a href="#">Semua proyek</a></p>
+      <p><a href="#">{pm ? 'Semua proyek' : peran === 'redteam' ? 'Proyek saya' : 'Antrean kerja'}</a></p>
       <h1>{proyek.nama}</h1>
       <dl className="ringkas">
         <div><dt>Perusahaan</dt><dd>{proyek.klien}</dd></div>
@@ -243,6 +246,7 @@ export function HalamanProyek({ id, peran }: { id: number; peran: Peran }) {
         <div><dt>Status</dt><dd>{NAMA_STATUS[proyek.status]}</dd></div>
       </dl>
       {pesan}
+      {peran === 'redteam' && berlaku && !membuatTemuan && <button className="utama" onClick={() => setMembuatTemuan(true)}>Kirim temuan</button>}
       {!pm && proyek.ada_scope_menunggu && (
         <p className="peringatan">
           {berlaku ? `Ada scope baru yang menunggu persetujuan PM. Sampai disetujui, tetap pakai versi ${berlaku.nomor_versi} di bawah.`
@@ -271,8 +275,9 @@ export function HalamanProyek({ id, peran }: { id: number; peran: Peran }) {
           {pm && !menunggu && <button className="sekunder" onClick={() => setMengubah(!mengubah)}>{mengubah ? 'Batal' : 'Ubah scope'}</button>}
         </section>
       ) : !menunggu && !proyek.ada_scope_menunggu && <Kosong judul="Belum ada scope">{pm ? 'Unggah file scope .md. AI akan membacanya, lalu Anda memeriksa dan menyetujuinya.' : 'PM belum mengunggah scope proyek ini.'}</Kosong>}
-      {berlaku && <DaftarTemuan key={berlaku.id} proyekId={id} peran={peran} scope={berlaku} segarkan={laporanBerubah} onBerubah={() => setTemuanBerubah((n) => n + 1)} />}
-      {berlaku && <BagianLaporan key={`${berlaku.id}-${temuanBerubah}`} proyekId={id} peran={peran} onBerubah={() => setLaporanBerubah((n) => n + 1)} />}
+      {berlaku && <DaftarTemuan key={berlaku.id} proyekId={id} pengguna={pengguna} scope={berlaku} fokusId={Number(/^temuan\/(\d+)$/.exec(fokus)?.[1]) || null}
+        membuat={membuatTemuan} setMembuat={setMembuatTemuan} segarkan={laporanBerubah} onBerubah={() => setTemuanBerubah((n) => n + 1)} />}
+      {berlaku && <BagianLaporan key={`${berlaku.id}-${temuanBerubah}`} proyekId={id} peran={peran} fokus={fokus === 'laporan' && temuanBerubah === 0} onBerubah={() => setLaporanBerubah((n) => n + 1)} />}
       <Tim proyek={proyek} sibuk={sibuk} jalankan={jalankan} />
     </>
   )

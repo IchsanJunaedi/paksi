@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Laporan, type Peran } from './api'
 import { GagalMuat, Kosong, Memuat } from './komponen'
 import { pesanGalat } from './umum'
@@ -42,7 +42,8 @@ function Pratinjau({ isi }: { isi: string }) {
   return <div className="laporan">{hasil}</div>
 }
 
-export function BagianLaporan({ proyekId, peran, onBerubah }: { proyekId: number; peran: Peran; onBerubah: () => void }) {
+export function BagianLaporan({ proyekId, peran, fokus, onBerubah }: { proyekId: number; peran: Peran; fokus: boolean; onBerubah: () => void }) {
+  const bagian = useRef<HTMLElement>(null)
   const [daftar, setDaftar] = useState<Laporan[]>()
   const [galat, setGalat] = useState('')
   const [info, setInfo] = useState('')
@@ -55,6 +56,9 @@ export function BagianLaporan({ proyekId, peran, onBerubah }: { proyekId: number
   useEffect(() => {
     api<Laporan[]>(`/proyek/${proyekId}/laporan`).then(setDaftar, (e) => setGalat(pesanGalat(e)))
   }, [proyekId])
+
+  const siap = !!daftar
+  useEffect(() => { if (fokus && siap) bagian.current?.scrollIntoView() }, [fokus, siap])
 
   async function jalankan(label: string, aksi: () => Promise<Laporan[]>, sukses = '') {
     setGalat('')
@@ -90,7 +94,7 @@ export function BagianLaporan({ proyekId, peran, onBerubah }: { proyekId: number
   const ubah = (aksi: string, sukses: string, data?: unknown) => jalankan('Menyimpan…', () => api(`/laporan/${l!.id}/${aksi}`, 'POST', data), sukses)
 
   return (
-    <section className="kartu">
+    <section className="kartu" ref={bagian}>
       <h2>Laporan</h2>
       {!daftar && !galat && <Memuat teks="Memuat laporan…" />}
       {daftar?.length === 0 && <Kosong judul="Belum ada laporan">{tw ? 'Laporan bisa dibuat setelah ada temuan yang diterima.' : peran === 'pm' ? 'Laporan disusun Technical Writer setelah ada temuan yang diterima.' : 'Laporan muncul di sini setelah disetujui PM.'}</Kosong>}

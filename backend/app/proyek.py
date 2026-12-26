@@ -85,12 +85,21 @@ def daftar_proyek(conn: Koneksi, pengguna: Pengguna):
                       AS temuan_perlu_perbaikan,
                   coalesce((SELECT s.disetujui_pada IS NULL FROM scope_versi s WHERE s.proyek_id = p.id
                             ORDER BY s.nomor_versi DESC LIMIT 1), false) AS scope_menunggu,
-                  (SELECT l.status FROM laporan l WHERE l.proyek_id = p.id ORDER BY l.id DESC LIMIT 1) AS status_laporan
+                  (SELECT count(*) FROM temuan t WHERE t.proyek_id = p.id AND t.dibuat_oleh = %s) AS temuan_saya,
+                  -- Red Team tidak melihat laporan yang belum disetujui, termasuk statusnya.
+                  (SELECT l.status FROM laporan l WHERE l.proyek_id = p.id AND (%s <> 'redteam' OR l.status = 'disetujui')
+                   ORDER BY l.id DESC LIMIT 1) AS status_laporan,
+                  coalesce((SELECT jsonb_object_agg(a.tipe, a.n) FROM (
+                      SELECT i.tipe, count(*) AS n FROM scope_item i
+                      WHERE i.jenis = 'in_scope' AND i.scope_versi_id = (
+                          SELECT s.id FROM scope_versi s WHERE s.proyek_id = p.id AND s.disetujui_pada IS NOT NULL
+                          ORDER BY s.nomor_versi DESC LIMIT 1)
+                      GROUP BY i.tipe) a), '{}') AS aset
            FROM proyek p JOIN klien k ON k.id = p.klien_id
            WHERE %s = 'pm' OR EXISTS (
                SELECT 1 FROM anggota_proyek a WHERE a.proyek_id = p.id AND a.pengguna_id = %s)
            ORDER BY (p.status = 'selesai'), p.deadline, p.id""",
-        (hari_ini(), pengguna["peran"], pengguna["id"]),
+        (hari_ini(), pengguna["id"], pengguna["peran"], pengguna["peran"], pengguna["id"]),
     ).fetchall()
 
 
