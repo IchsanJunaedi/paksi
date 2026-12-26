@@ -33,6 +33,7 @@ MATRIKS = {
     ("POST", "/api/laporan/{laporan_id}/setujui"): ({"pm"}, True),
     ("POST", "/api/laporan/{laporan_id}/kembalikan"): ({"pm"}, True),
     ("GET", "/api/laporan/{laporan_id}/pdf"): (SEMUA, True),
+    ("GET", "/api/laporan/{laporan_id}/docx"): ({"tw"}, True),
     ("GET", "/api/audit"): ({"pm"}, False),
 }
 BADAN = {
@@ -141,5 +142,6 @@ def test_ringkasan_proyek_per_peran(klien_http, bahan):
     rt, tw, pm = ringkas("redteam"), ringkas("tw"), ringkas("pm")
     assert rt["aset"] == {"url": 2, "ip": 1} and (rt["temuan_saya"], tw["temuan_saya"]) == (1, 0)
     assert rt["status_laporan"] is None and tw["status_laporan"] == pm["status_laporan"] == "diajukan"
+    assert tw["temuan_belum_dilaporkan"] == 0
     klien_http.post(f"/api/laporan/{bahan['laporan_id']}/setujui")
     assert ringkas("redteam")["status_laporan"] == "disetujui"

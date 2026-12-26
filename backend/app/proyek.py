@@ -89,6 +89,10 @@ def daftar_proyek(conn: Koneksi, pengguna: Pengguna):
                   -- Red Team tidak melihat laporan yang belum disetujui, termasuk statusnya.
                   (SELECT l.status FROM laporan l WHERE l.proyek_id = p.id AND (%s <> 'redteam' OR l.status = 'disetujui')
                    ORDER BY l.id DESC LIMIT 1) AS status_laporan,
+                  (SELECT count(*) FROM temuan t WHERE %s <> 'redteam' AND t.proyek_id = p.id AND t.status = 'diterima'
+                      AND NOT t.di_luar_scope AND NOT EXISTS (
+                          SELECT 1 FROM laporan_temuan lt WHERE lt.temuan_id = t.id AND lt.laporan_id = (
+                              SELECT max(l.id) FROM laporan l WHERE l.proyek_id = p.id))) AS temuan_belum_dilaporkan,
                   coalesce((SELECT jsonb_object_agg(a.tipe, a.n) FROM (
                       SELECT i.tipe, count(*) AS n FROM scope_item i
                       WHERE i.jenis = 'in_scope' AND i.scope_versi_id = (
@@ -99,7 +103,7 @@ def daftar_proyek(conn: Koneksi, pengguna: Pengguna):
            WHERE %s = 'pm' OR EXISTS (
                SELECT 1 FROM anggota_proyek a WHERE a.proyek_id = p.id AND a.pengguna_id = %s)
            ORDER BY (p.status = 'selesai'), p.deadline, p.id""",
-        (hari_ini(), pengguna["id"], pengguna["peran"], pengguna["peran"], pengguna["id"]),
+        (hari_ini(), pengguna["id"], pengguna["peran"], pengguna["peran"], pengguna["peran"], pengguna["id"]),
     ).fetchall()
 
 

@@ -10,7 +10,7 @@ const tebal = (t: string): ReactNode =>
   t.split(/(?<!\\)\*\*/).map((p, n) => (n % 2 ? <strong key={n}>{polos(p)}</strong> : <Fragment key={n}>{polos(p)}</Fragment>))
 const sel = (b: string) => b.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((s) => s.trim())
 
-/** Bentuk Markdown yang dikenal sama dengan backend/app/pdf.py. */
+/** Bentuk Markdown yang dikenal sama dengan backend/app/markdown_laporan.py. */
 function Pratinjau({ isi }: { isi: string }) {
   const baris = isi.split('\n')
   const hasil: ReactNode[] = []
@@ -117,6 +117,12 @@ export function BagianLaporan({ proyekId, peran, fokus, onBerubah }: { proyekId:
           {l.masalah.length > 0 && <div className="peringatan"><strong>Belum bisa {l.status === 'diajukan' ? 'disetujui' : 'diajukan'}</strong><ul>{l.masalah.map((m) => <li key={m}>{m}</li>)}</ul></div>}
           {l.temuan_belum_masuk.length > 0 && <p className="peringatan">Temuan diterima yang belum masuk laporan ini: {l.temuan_belum_masuk.map((i) => `#${i}`).join(', ')}.</p>}
           {l.status === 'disetujui' && <p><a href={`/api/laporan/${l.id}/pdf`} download>Unduh PDF</a></p>}
+          {tw && (
+            <p>
+              <a href={`/api/laporan/${l.id}/docx`} download>Unduh DOCX</a>{' '}
+              <span className="keterangan">Untuk dikerjakan di Word. Perubahan di Word tidak kembali ke sini, jadi salin hasil akhirnya lewat Edit laporan sebelum mengajukan ke PM.</span>
+            </p>
+          )}
           {suntingan !== null && bisaEdit ? (
             <form onSubmit={async (e) => {
               e.preventDefault()

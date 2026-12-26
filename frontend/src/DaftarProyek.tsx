@@ -134,9 +134,12 @@ function KartuProyek({ p, peran }: { p: RingkasProyek; peran: Peran }) {
 function AntreanLaporan({ proyek, pm }: { proyek: RingkasProyek[]; pm: boolean }) {
   const isi = proyek.flatMap((p): [RingkasProyek, string][] => {
     if (pm) return p.status_laporan === 'diajukan' ? [[p, 'Menunggu persetujuan Anda']] : []
-    if (p.status_laporan === 'dikembalikan') return [[p, 'Dikembalikan PM, perlu diperbaiki']]
-    if (p.status_laporan === 'draf') return [[p, 'Draf belum diajukan']]
-    if (p.status_laporan === null && p.temuan_diterima > 0) return [[p, `Bisa dibuat dari ${p.temuan_diterima} temuan diterima`]]
+    const n = p.temuan_belum_dilaporkan
+    const baru = n > 0 ? `, ${n} temuan baru belum masuk` : ''
+    if (p.status_laporan === 'dikembalikan') return [[p, `Dikembalikan PM, perlu diperbaiki${baru}`]]
+    if (p.status_laporan === 'draf') return [[p, `Draf belum diajukan${baru}`]]
+    if (p.status_laporan === null && n > 0) return [[p, `Bisa dibuat dari ${n} temuan diterima`]]
+    if (p.status_laporan === 'disetujui' && n > 0) return [[p, `${n} temuan baru sejak laporan disetujui`]]
     return []
   })
   return (

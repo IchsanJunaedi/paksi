@@ -29,7 +29,7 @@
 - GET /api/proyek/{id}/laporan (Red Team hanya menerima yang disetujui)
 - POST /api/proyek/{id}/laporan/generate (jenis, pakai_ai) ; PUT /api/laporan/{id}
 - POST /api/laporan/{id}/ajukan ; POST /api/laporan/{id}/setujui ; POST /api/laporan/{id}/kembalikan
-- GET /api/laporan/{id}/pdf
+- GET /api/laporan/{id}/pdf ; GET /api/laporan/{id}/docx (khusus TW)
 - GET /api/demo (apakah mode demo aktif) ; POST /api/login-demo (404 kalau mode demo mati)
 - GET /api/audit (khusus PM; saring dengan aktor dan proyek_id)
 

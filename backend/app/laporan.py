@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Annotated, Literal
 
 import psycopg
@@ -11,6 +12,7 @@ from app.agen_laporan import susun_narasi
 from app.aturan_temuan import kunci_proyek
 from app.db import catat_audit
 from app.keamanan import Koneksi, Pengguna
+from app.docx_laporan import buat_docx
 from app.pdf import buat_pdf
 from app.kuota import WIB, alasan_ai_gagal
 from app.proyek import PM, ambil_proyek, ambil_scope
@@ -238,8 +240,8 @@ def _kendali(conn: psycopg.Connection, l: dict, temuan_ids: list[int]) -> list[l
     ]
 
 
-@router.get("/laporan/{laporan_id}/pdf")
-def unduh_pdf(laporan_id: int, conn: Koneksi, pengguna: Pengguna):
+def _bahan_unduhan(conn: psycopg.Connection, laporan_id: int, pengguna: dict) -> tuple[dict, list[int], dict[int, Path], list[str]]:
+    """Laporan, id temuannya, berkas evidence yang boleh dibuka, dan kop."""
     l = conn.execute(
         """SELECT l.*, u.nama AS penyetuju FROM laporan l LEFT JOIN pengguna u ON u.id = l.disetujui_oleh
            WHERE l.id = %s""",
@@ -248,32 +250,52 @@ def unduh_pdf(laporan_id: int, conn: Koneksi, pengguna: Pengguna):
     if l is None:
         raise HTTPException(404, "Laporan tidak ditemukan.")
     proyek = ambil_proyek(conn, l["proyek_id"], pengguna)
-    if l["status"] != "disetujui":
-        raise HTTPException(409, "PDF hanya bisa diunduh setelah laporan disetujui.")
-
     salinan = _salinan(conn, laporan_id)
     evidence_ids = [e["id"] for t in salinan.values() for e in t["evidence"]]
     berkas = {
         e["id"]: config.FOLDER_UPLOAD / e["path"]
         for e in conn.execute("SELECT id, path FROM evidence WHERE id = ANY(%s)", (evidence_ids,))
     }
-    tgl = tanggal(l["disetujui_pada"].astimezone(WIB))
+    tgl = tanggal(l["disetujui_pada"].astimezone(WIB)) if l["disetujui_pada"] else "DRAF, belum disetujui PM"
     kop = [
         "LAPORAN PENGUJIAN KEAMANAN",
         proyek["nama"],
         f"{proyek['klien']}  |  Laporan {l['jenis'].capitalize()}  |  Versi {l['versi']}  |  {tgl}",
     ]
-    try:
-        isi = buat_pdf(kop, _kendali(conn, l, list(salinan)), l["isi_markdown"], berkas)
-    except FPDFException as e:
-        raise HTTPException(500, "PDF gagal dibuat. Periksa tabel atau baris yang terlalu panjang.") from e
-    catat_audit(conn, f"pengguna:{pengguna['id']}", "unduh_pdf", f"laporan:{laporan_id}")
+    return l, list(salinan), berkas, kop
+
+
+def _unduhan(l: dict, isi: bytes, tipe: str, akhiran: str) -> Response:
     return Response(
         isi,
-        media_type="application/pdf",
+        media_type=tipe,
         headers={
-            "Content-Disposition": f'attachment; filename="laporan-{l["jenis"]}-proyek{l["proyek_id"]}-v{l["versi"]}.pdf"',
+            "Content-Disposition": f'attachment; filename="laporan-{l["jenis"]}-proyek{l["proyek_id"]}-v{l["versi"]}{akhiran}"',
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
         },
     )
+
+
+@router.get("/laporan/{laporan_id}/pdf")
+def unduh_pdf(laporan_id: int, conn: Koneksi, pengguna: Pengguna):
+    l, temuan_ids, berkas, kop = _bahan_unduhan(conn, laporan_id, pengguna)
+    if l["status"] != "disetujui":
+        raise HTTPException(409, "PDF hanya bisa diunduh setelah laporan disetujui.")
+    try:
+        isi = buat_pdf(kop, _kendali(conn, l, temuan_ids), l["isi_markdown"], berkas)
+    except FPDFException as e:
+        raise HTTPException(500, "PDF gagal dibuat. Periksa tabel atau baris yang terlalu panjang.") from e
+    catat_audit(conn, f"pengguna:{pengguna['id']}", "unduh_pdf", f"laporan:{laporan_id}")
+    return _unduhan(l, isi, "application/pdf", ".pdf")
+
+
+@router.get("/laporan/{laporan_id}/docx")
+def unduh_docx(laporan_id: int, conn: Koneksi, tw: TW):
+    """Bahan kerja TW, boleh sejak masih draf. Perubahan di Word tidak kembali ke PAKSI."""
+    l, temuan_ids, berkas, kop = _bahan_unduhan(conn, laporan_id, tw)
+    disetujui = l["status"] == "disetujui"
+    isi = buat_docx(kop, _kendali(conn, l, temuan_ids) if disetujui else [], l["isi_markdown"], berkas)
+    catat_audit(conn, f"pengguna:{tw['id']}", "unduh_docx", f"laporan:{laporan_id}")
+    tipe = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    return _unduhan(l, isi, tipe, ".docx" if disetujui else "-draf.docx")

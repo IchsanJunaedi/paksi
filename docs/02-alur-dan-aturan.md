@@ -32,6 +32,7 @@
 - Laporan hanya memuat temuan berstatus diterima dan tidak ditandai di luar scope.
 - Red Team dan TW hanya melihat proyek yang di-assign kepadanya. PM melihat semua proyek.
 - PDF hanya bisa diunduh setelah laporan disetujui.
+- TW bisa mengunduh DOCX sejak draf. Perubahan di Word tidak kembali ke PAKSI; yang disetujui PM adalah isi di aplikasi.
 - Jenis laporan: pretest, retest, final. MVP hanya membuat pretest; dua lainnya ditolak dengan pesan "belum tersedia".
 - Laporan tidak bisa diajukan atau disetujui kalau ada temuannya yang berubah, turun status, atau menjadi di luar scope sejak draf dibuat. TW harus generate ulang.
 - Laporan yang sudah disetujui tidak bisa diubah. Perbaikan dibuat sebagai versi baru.

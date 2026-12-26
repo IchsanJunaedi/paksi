@@ -39,6 +39,8 @@ export type RingkasProyek = Proyek & {
   temuan_perlu_perbaikan: number
   scope_menunggu: boolean
   temuan_saya: number
+  /** Temuan diterima yang belum ada di laporan terbaru. */
+  temuan_belum_dilaporkan: number
   status_laporan: Laporan['status'] | null
   /** Jumlah target in-scope per tipe, dari scope yang sudah disetujui. */
   aset: Partial<Record<ItemScope['tipe'], number>>

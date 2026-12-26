@@ -9,7 +9,7 @@ const AKSI: Record<string, string> = {
   buat_temuan: 'Membuat temuan', ubah_temuan: 'Mengubah temuan', tambah_evidence: 'Menambah evidence', kirim_temuan: 'Mengirim temuan',
   terima_temuan: 'Menerima temuan', kembalikan_temuan: 'Mengembalikan temuan', generate_laporan: 'Membuat draf laporan',
   ubah_laporan: 'Mengubah laporan', ajukan_laporan: 'Mengajukan laporan', setujui_laporan: 'Menyetujui laporan',
-  kembalikan_laporan: 'Mengembalikan laporan', unduh_pdf: 'Mengunduh PDF laporan',
+  kembalikan_laporan: 'Mengembalikan laporan', unduh_pdf: 'Mengunduh PDF laporan', unduh_docx: 'Mengunduh DOCX laporan',
   'tool:simpan_scope_draf': 'Menyimpan draf scope', 'tool:tandai_info_kurang': 'Menandai info scope yang kurang',
   'tool:baca_scope': 'Membaca scope', 'tool:cek_target_dalam_scope': 'Mengecek target dengan scope',
   'tool:cari_temuan_mirip': 'Mencari temuan mirip', 'tool:baca_temuan': 'Membaca temuan', 'tool:minta_perbaikan': 'Meminta perbaikan temuan',
