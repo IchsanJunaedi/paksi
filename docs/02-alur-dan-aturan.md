@@ -1,0 +1,29 @@
+# Alur dan aturan
+
+## Alur utama
+1. PM membuat klien dan proyek.
+2. PM upload scope .md. AI mengekstrak target, larangan, method, jadwal. Yang tidak ada ditandai kosong dan ditanyakan.
+3. PM memperbaiki bila perlu, lalu menyetujui scope. PM assign tim.
+4. Red Team input temuan dan evidence, lalu mengirim.
+5. AI memeriksa. Lolos: masuk antrean TW. Kurang: kembali ke Red Team dengan alasan.
+6. TW meminta draf laporan, mengedit, lalu mengajukan.
+7. PM menyetujui atau mengembalikan dengan alasan.
+8. Setelah disetujui, PDF bisa diunduh.
+
+## Status
+- Proyek: draft -> menunggu_scope -> berjalan -> review_laporan -> selesai
+- Temuan: draft -> dikirim -> perlu_perbaikan -> diterima
+- Laporan: draf -> diajukan -> dikembalikan -> disetujui
+
+## Aturan yang dipaksa oleh KODE (bukan oleh AI)
+- Temuan hanya bisa dibuat setelah scope disetujui.
+- Target temuan harus cocok dengan daftar target in-scope. Daftar larangan selalu menang.
+- Perubahan scope setelah disetujui membuat versi baru yang harus disetujui lagi.
+- Isian PM di proyek tetap berlaku. Kalau method atau deadline di scope berbeda, perbedaannya ditampilkan dan PM memilih saat menyetujui; pilihan itu disimpan ke proyek sebagai nilai berlaku.
+- Selama versi scope baru menunggu persetujuan, Red Team tetap memakai versi terakhir yang disetujui dan melihat peringatan bahwa ada scope baru menunggu persetujuan.
+- Setelah versi scope baru disetujui, semua temuan proyek dicek ulang. Yang menjadi di luar scope ditandai dan tidak masuk laporan sebelum diperbaiki.
+- Hanya PM yang bisa menyetujui scope dan laporan.
+- Temuan tanpa evidence tidak bisa diterima.
+- Laporan hanya memuat temuan berstatus diterima dan tidak ditandai di luar scope.
+- Red Team hanya melihat proyek yang di-assign kepadanya.
+- PDF hanya bisa diunduh setelah laporan disetujui.

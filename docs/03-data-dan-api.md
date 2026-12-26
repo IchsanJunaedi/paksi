@@ -1,0 +1,32 @@
+# Data dan API (rancangan awal, boleh diusulkan perbaikan)
+
+## Tabel
+| Tabel | Kolom utama |
+|---|---|
+| pengguna | id, nama, email, password_hash, peran (pm, redteam, tw) |
+| klien | id, nama |
+| proyek | id, klien_id, nama, method (black_box, grey_box, white_box), deadline, status |
+| anggota_proyek | proyek_id, pengguna_id |
+| scope_versi | id, proyek_id, nomor_versi, file_asli, method, periode_mulai, periode_selesai, deadline, info_kurang, disetujui_oleh, disetujui_pada |
+| scope_item | id, scope_versi_id, jenis (in_scope, dilarang), tipe (domain, url, ip, cidr, aplikasi, aktivitas), nilai |
+| temuan | id, proyek_id, judul, target, deskripsi, langkah, dampak, severity (critical, high, medium, low, info), status, di_luar_scope, dibuat_oleh |
+| evidence | id, temuan_id, path, nama_file, keterangan |
+| komentar | id, temuan_id, pengguna_id, isi, dibuat_pada |
+| laporan | id, proyek_id, versi, isi_markdown, status, disetujui_oleh |
+| audit_log | id, waktu, aktor (pengguna atau ai), aksi, objek, detail |
+
+## Endpoint
+- POST /api/login ; POST /api/logout ; GET /api/saya (pengguna yang sedang login)
+- GET, POST /api/klien
+- GET, POST /api/proyek ; GET /api/proyek/{id} ; POST /api/proyek/{id}/anggota
+- POST /api/proyek/{id}/scope (upload .md) ; PUT /api/scope/{id} ; POST /api/scope/{id}/setujui
+- GET, POST /api/proyek/{id}/temuan ; PUT /api/temuan/{id} ; POST /api/temuan/{id}/kirim
+- POST /api/temuan/{id}/evidence ; GET /api/evidence/{id} (wajib cek akses)
+- POST /api/temuan/{id}/kembalikan
+- POST /api/proyek/{id}/laporan/generate ; PUT /api/laporan/{id}
+- POST /api/laporan/{id}/ajukan ; POST /api/laporan/{id}/setujui ; POST /api/laporan/{id}/kembalikan
+- GET /api/laporan/{id}/pdf
+- GET /api/audit
+
+## Akun demo (dummy)
+Satu akun per peran, dibuat oleh skrip seed. Password diambil dari .env.

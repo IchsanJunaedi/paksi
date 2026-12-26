@@ -1,0 +1,27 @@
+:root {
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: #1b2430;
+  background: #f5f6f8;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1 { margin: 0 0 0.25rem; font-size: 1.5rem; }
+main { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem; }
+header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem; background: #fff; border-bottom: 1px solid #d5dae1;
+}
+header span { margin-left: auto; }
+.login { max-width: 24rem; padding-top: 15vh; }
+form { display: grid; gap: 1rem; }
+label { display: grid; gap: 0.25rem; font-weight: 600; }
+input { font: inherit; padding: 0.6rem; border: 1px solid #8b95a3; border-radius: 6px; background: #fff; color: inherit; }
+button {
+  font: inherit; font-weight: 600; padding: 0.6rem 1rem; cursor: pointer;
+  color: #fff; background: #1f4e8c; border: 0; border-radius: 6px;
+}
+button:disabled { opacity: 0.6; cursor: default; }
+:focus-visible { outline: 3px solid #7fb0ee; outline-offset: 2px; }
+.galat { margin: 0; padding: 0.6rem 0.75rem; color: #8a1c1c; background: #fdecec; border-radius: 6px; }
+.memuat { padding: 1rem; }

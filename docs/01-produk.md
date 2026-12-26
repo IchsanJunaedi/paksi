@@ -1,0 +1,35 @@
+# Produk
+
+## Masalah
+Scope pentest dikirim sebagai file .md dan dibahas di Microsoft Teams serta grup WhatsApp.
+Akibat yang diduga (BELUM divalidasi dengan angka): informasi tercecer, status sulit dilacak,
+risiko menguji di luar scope, penyusunan laporan lama.
+
+## Pelanggan utama
+Konsultan keamanan siber yang menangani banyak proyek pentest klien.
+
+## Peran
+| Peran | Tugas |
+|---|---|
+| PM | membuat klien dan proyek, upload scope, assign tim, menyetujui scope dan laporan |
+| Red Team | melihat scope, method, deadline; input temuan dan evidence |
+| Technical Writer (TW) | generate dan edit draf laporan, mengembalikan temuan yang kurang |
+
+## Fitur wajib (MVP)
+1. Login sesuai peran
+2. PM: klien dan proyek (nama, method, deadline)
+3. PM: upload scope .md, AI mengisi target dan larangan, PM memeriksa dan menyetujui
+4. PM: assign anggota tim
+5. Dashboard status proyek dan deadline
+6. Red Team: satu halaman berisi scope, nama perusahaan, method, deadline
+7. Red Team: input temuan (judul, target, deskripsi, langkah reproduksi, severity usulan, evidence)
+8. AI memeriksa temuan: scope, duplikat, kelengkapan
+9. TW: generate draf laporan, edit, atau kembalikan ke Red Team dengan alasan
+10. PM menyetujui laporan, lalu export PDF
+11. Audit trail untuk aksi manusia dan AI
+
+## Kalau masih ada waktu
+Checklist tes per jenis target, pengingat deadline, export DOCX, retest.
+
+## Tidak dibuat
+Scan atau exploit otomatis, bounty, pembayaran, Blue Team, akun klien, pendaftaran publik, chat internal.
