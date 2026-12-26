@@ -24,7 +24,7 @@ Konsultan keamanan siber yang menangani banyak proyek pentest klien.
 6. Red Team: satu halaman berisi scope, nama perusahaan, method, deadline
 7. Red Team: input temuan (judul, target, deskripsi, langkah reproduksi, severity usulan, evidence)
 8. AI memeriksa temuan: scope, duplikat, kelengkapan
-9. TW: generate draf laporan, edit, atau kembalikan ke Red Team dengan alasan
+9. TW: generate draf laporan pretest (retest dan final disiapkan di skema, belum dibuat), edit, atau kembalikan ke Red Team dengan alasan
 10. PM menyetujui laporan, lalu export PDF
 11. Audit trail untuk aksi manusia dan AI
 

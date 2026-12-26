@@ -32,3 +32,10 @@
 - Laporan hanya memuat temuan berstatus diterima dan tidak ditandai di luar scope.
 - Red Team dan TW hanya melihat proyek yang di-assign kepadanya. PM melihat semua proyek.
 - PDF hanya bisa diunduh setelah laporan disetujui.
+- Jenis laporan: pretest, retest, final. MVP hanya membuat pretest; dua lainnya ditolak dengan pesan "belum tersedia".
+- Laporan tidak bisa diajukan atau disetujui kalau ada temuannya yang berubah, turun status, atau menjadi di luar scope sejak draf dibuat. TW harus generate ulang.
+- Laporan yang sudah disetujui tidak bisa diubah. Perbaikan dibuat sebagai versi baru.
+- Laporan diajukan: proyek menjadi review_laporan. Dikembalikan: proyek kembali ke berjalan. Pretest disetujui: proyek menjadi selesai, dan kembali ke berjalan kalau nanti ada retest.
+- Susunan laporan mengikuti docs/template/. Tabel, scope, dan detail temuan disusun kode; AI hanya menulis draf ringkasan eksekutif, rekomendasi, dan kesimpulan. Kalau AI mati, bagian itu dikosongkan dan diisi TW.
+- Saran waktu perbaikan di laporan: Critical 7 hari, High 14 hari, Medium 30 hari, Low 90 hari, Info opsional. Ini kebijakan PAKSI, bukan standar resmi.
+- Di PDF, evidence PNG dan JPG tampil sebagai gambar. Evidence PDF dan TXT hanya disebut nama file dan keterangannya.

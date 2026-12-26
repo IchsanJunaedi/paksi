@@ -12,7 +12,9 @@
 | temuan | id, proyek_id, judul, target, deskripsi, langkah, dampak, severity (critical, high, medium, low, info), status, di_luar_scope, dibuat_oleh |
 | evidence | id, temuan_id, path, nama_file, keterangan |
 | komentar | id, temuan_id, pengguna_id, isi, dibuat_pada |
-| laporan | id, proyek_id, versi, isi_markdown, status, disetujui_oleh |
+| laporan | id, proyek_id, jenis (pretest, retest, final), versi (per jenis), laporan_acuan_id, isi_markdown, status, alasan_kembali, disetujui_oleh, disetujui_pada |
+| laporan_temuan | laporan_id, temuan_id, salinan isi temuan saat draf dibuat |
+| hasil_retest | laporan_id, temuan_id, hasil (diperbaiki, sebagian, belum), catatan |
 | audit_log | id, waktu, aktor (pengguna atau ai), aksi, objek, detail |
 
 ## Endpoint
