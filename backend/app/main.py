@@ -3,7 +3,7 @@ import os
 from fastapi import FastAPI
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import auth
+from app import auth, proyek, scope
 from app.config import wajib
 
 app = FastAPI(title="PAKSI")
@@ -15,4 +15,5 @@ app.add_middleware(
     same_site="lax",
     https_only=os.getenv("COOKIE_SECURE", "false").lower() == "true",
 )
-app.include_router(auth.router)
+for modul in (auth, proyek, scope):
+    app.include_router(modul.router)

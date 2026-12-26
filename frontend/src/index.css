@@ -25,3 +25,30 @@ button:disabled { opacity: 0.6; cursor: default; }
 :focus-visible { outline: 3px solid #7fb0ee; outline-offset: 2px; }
 .galat { margin: 0; padding: 0.6rem 0.75rem; color: #8a1c1c; background: #fdecec; border-radius: 6px; }
 .memuat { padding: 1rem; }
+a { color: #1f4e8c; }
+h2 { margin: 0 0 0.75rem; font-size: 1.15rem; }
+h3 { margin: 0; font-size: 1rem; }
+ul { margin: 0.25rem 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
+select { font: inherit; padding: 0.6rem; border: 1px solid #8b95a3; border-radius: 6px; background: #fff; color: inherit; }
+input, select { min-width: 0; width: 100%; }
+.kartu { margin: 1rem 0; padding: 1rem; background: #fff; border: 1px solid #d5dae1; border-radius: 8px; }
+summary { cursor: pointer; font-weight: 600; }
+details form, details pre { margin-top: 1rem; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.75rem; background: #f5f6f8; border-radius: 6px; }
+.gulir { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; background: #fff; }
+th, td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid #d5dae1; }
+.ringkas { display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; margin: 1rem 0; }
+.ringkas dt { font-size: 0.85rem; color: #55606e; }
+.ringkas dd { margin: 0; font-weight: 600; }
+.dua { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin-bottom: 0.75rem; }
+.baris-item { display: grid; grid-template-columns: 9rem 8rem 1fr auto; gap: 0.5rem; }
+@media (max-width: 40rem) { .baris-item { grid-template-columns: 1fr 1fr; } .baris-item input { grid-column: 1 / -1; grid-row: 2; } }
+.aksi { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; }
+.sekunder { color: #1f4e8c; background: #fff; border: 1px solid #1f4e8c; }
+.setujui { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #d5dae1; }
+fieldset { margin: 0 0 1rem; border: 1px solid #d5dae1; border-radius: 6px; }
+.radio { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; font-weight: 400; }
+.radio input { width: auto; }
+.peringatan { margin: 0 0 1rem; padding: 0.6rem 0.75rem; color: #6b4500; background: #fff4d6; border-radius: 6px; }
+.info { margin: 0; padding: 0.6rem 0.75rem; color: #14532d; background: #e6f6ec; border-radius: 6px; }

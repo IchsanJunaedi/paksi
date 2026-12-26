@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, GalatApi, type Pengguna, type Peran } from './api'
+import { api, GalatApi, type Pengguna } from './api'
+import { DaftarProyek } from './DaftarProyek'
+import { HalamanProyek } from './HalamanProyek'
+import { NAMA_PERAN, pesanGalat } from './umum'
 
-const NAMA_PERAN: Record<Peran, string> = { pm: 'PM', redteam: 'Red Team', tw: 'Technical Writer' }
-
-const pesanGalat = (e: unknown) => (e instanceof Error ? e.message : 'Terjadi kesalahan.')
+const proyekDariHash = () => Number(/^#proyek\/(\d+)$/.exec(location.hash)?.[1]) || null
 
 function Login({ onMasuk }: { onMasuk: (p: Pengguna) => void }) {
   const [email, setEmail] = useState('')
@@ -47,6 +48,13 @@ export default function App() {
   // undefined = sesi belum diperiksa, null = belum login
   const [pengguna, setPengguna] = useState<Pengguna | null>()
   const [galat, setGalat] = useState('')
+  const [proyekId, setProyekId] = useState(proyekDariHash)
+
+  useEffect(() => {
+    const ganti = () => setProyekId(proyekDariHash())
+    addEventListener('hashchange', ganti)
+    return () => removeEventListener('hashchange', ganti)
+  }, [])
 
   useEffect(() => {
     api<Pengguna>('/saya').then(setPengguna, (e) => {
@@ -59,6 +67,7 @@ export default function App() {
     try {
       await api('/logout', 'POST')
       setGalat('')
+      location.hash = ''
       setPengguna(null)
     } catch (e) {
       setGalat(pesanGalat(e))
@@ -75,13 +84,12 @@ export default function App() {
       ) : (
         <>
           <header>
-            <strong>PAKSI</strong>
+            <a href="#"><strong>PAKSI</strong></a>
             <span>{pengguna.nama} ({NAMA_PERAN[pengguna.peran]})</span>
             <button onClick={keluar}>Keluar</button>
           </header>
           <main>
-            <h1>Halo, {pengguna.nama}</h1>
-            <p>Anda masuk sebagai {NAMA_PERAN[pengguna.peran]}. Belum ada proyek untuk ditampilkan.</p>
+            {proyekId ? <HalamanProyek key={proyekId} id={proyekId} pm={pengguna.peran === 'pm'} /> : <DaftarProyek pm={pengguna.peran === 'pm'} />}
           </main>
         </>
       )}

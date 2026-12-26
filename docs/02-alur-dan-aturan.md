@@ -18,6 +18,7 @@
 ## Aturan yang dipaksa oleh KODE (bukan oleh AI)
 - Temuan hanya bisa dibuat setelah scope disetujui.
 - Target temuan harus cocok dengan daftar target in-scope. Daftar larangan selalu menang.
+- Pencocokan in-scope ketat: subdomain hanya ikut kalau ditulis `*.domain`, dan skema (http/https), port, serta path harus sesuai dengan URL di scope. Pencocokan larangan longgar: larangan domain juga berlaku untuk semua subdomainnya.
 - Perubahan scope setelah disetujui membuat versi baru yang harus disetujui lagi.
 - Isian PM di proyek tetap berlaku. Kalau method atau deadline di scope berbeda, perbedaannya ditampilkan dan PM memilih saat menyetujui; pilihan itu disimpan ke proyek sebagai nilai berlaku.
 - Selama versi scope baru menunggu persetujuan, Red Team tetap memakai versi terakhir yang disetujui dan melihat peringatan bahwa ada scope baru menunggu persetujuan.
@@ -25,5 +26,5 @@
 - Hanya PM yang bisa menyetujui scope dan laporan.
 - Temuan tanpa evidence tidak bisa diterima.
 - Laporan hanya memuat temuan berstatus diterima dan tidak ditandai di luar scope.
-- Red Team hanya melihat proyek yang di-assign kepadanya.
+- Red Team dan TW hanya melihat proyek yang di-assign kepadanya. PM melihat semua proyek.
 - PDF hanya bisa diunduh setelah laporan disetujui.

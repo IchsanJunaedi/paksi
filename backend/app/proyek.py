@@ -1,0 +1,137 @@
+from datetime import date
+from typing import Annotated
+
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, StringConstraints
+
+from app.agen_scope import Method
+from app.db import catat_audit
+from app.keamanan import Koneksi, Pengguna, wajib_peran
+
+router = APIRouter(prefix="/api")
+PM = Annotated[dict, Depends(wajib_peran("pm"))]
+Nama = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class KlienBaru(BaseModel):
+    nama: Nama
+
+
+class ProyekBaru(BaseModel):
+    klien_id: int
+    nama: Nama
+    method: Method
+    deadline: date
+
+
+class Anggota(BaseModel):
+    pengguna_ids: list[int]
+
+
+def ambil_proyek(conn: psycopg.Connection, proyek_id: int, pengguna: dict) -> dict:
+    """404 kalau tidak ada atau pengguna (selain PM) tidak di-assign, supaya keberadaannya tidak bocor."""
+    proyek = conn.execute(
+        """SELECT p.id, p.nama, p.method, p.deadline, p.status, p.klien_id, k.nama AS klien
+           FROM proyek p JOIN klien k ON k.id = p.klien_id
+           WHERE p.id = %s AND (%s = 'pm' OR EXISTS (
+               SELECT 1 FROM anggota_proyek a WHERE a.proyek_id = p.id AND a.pengguna_id = %s))""",
+        (proyek_id, pengguna["peran"], pengguna["id"]),
+    ).fetchone()
+    if proyek is None:
+        raise HTTPException(404, "Proyek tidak ditemukan.")
+    return proyek
+
+
+def ambil_scope(conn: psycopg.Connection, proyek_id: int, disetujui: bool) -> dict | None:
+    """Versi terbaru yang sudah disetujui, atau versi yang menunggu persetujuan."""
+    terbaru = conn.execute(
+        """SELECT id, nomor_versi, file_asli, method, periode_mulai, periode_selesai, deadline, info_kurang,
+                  disetujui_pada
+           FROM scope_versi WHERE proyek_id = %s AND (NOT %s OR disetujui_pada IS NOT NULL)
+           ORDER BY nomor_versi DESC LIMIT 1""",
+        (proyek_id, disetujui),
+    ).fetchone()
+    if terbaru is None or (not disetujui and terbaru["disetujui_pada"]):
+        return None
+    terbaru["items"] = conn.execute(
+        "SELECT jenis, tipe, nilai FROM scope_item WHERE scope_versi_id = %s ORDER BY id", (terbaru["id"],)
+    ).fetchall()
+    return terbaru
+
+
+@router.get("/klien")
+def daftar_klien(conn: Koneksi, pm: PM):
+    return conn.execute("SELECT id, nama FROM klien ORDER BY nama, id").fetchall()
+
+
+@router.post("/klien", status_code=201)
+def buat_klien(data: KlienBaru, conn: Koneksi, pm: PM):
+    klien = conn.execute("INSERT INTO klien (nama) VALUES (%s) RETURNING id, nama", (data.nama,)).fetchone()
+    catat_audit(conn, f"pengguna:{pm['id']}", "buat_klien", f"klien:{klien['id']}")
+    return klien
+
+
+@router.get("/proyek")
+def daftar_proyek(conn: Koneksi, pengguna: Pengguna):
+    return conn.execute(
+        """SELECT p.id, p.nama, p.method, p.deadline, p.status, k.nama AS klien
+           FROM proyek p JOIN klien k ON k.id = p.klien_id
+           WHERE %s = 'pm' OR EXISTS (
+               SELECT 1 FROM anggota_proyek a WHERE a.proyek_id = p.id AND a.pengguna_id = %s)
+           ORDER BY p.deadline, p.id""",
+        (pengguna["peran"], pengguna["id"]),
+    ).fetchall()
+
+
+@router.post("/proyek", status_code=201)
+def buat_proyek(data: ProyekBaru, conn: Koneksi, pm: PM):
+    if not conn.execute("SELECT 1 FROM klien WHERE id = %s", (data.klien_id,)).fetchone():
+        raise HTTPException(404, "Klien tidak ditemukan.")
+    proyek = conn.execute(
+        "INSERT INTO proyek (klien_id, nama, method, deadline) VALUES (%s, %s, %s, %s) RETURNING id",
+        (data.klien_id, data.nama, data.method, data.deadline),
+    ).fetchone()
+    catat_audit(conn, f"pengguna:{pm['id']}", "buat_proyek", f"proyek:{proyek['id']}")
+    return ambil_proyek(conn, proyek["id"], pm)
+
+
+@router.get("/proyek/{proyek_id}")
+def detail_proyek(proyek_id: int, conn: Koneksi, pengguna: Pengguna):
+    proyek = ambil_proyek(conn, proyek_id, pengguna)
+    berlaku = ambil_scope(conn, proyek_id, disetujui=True)
+    menunggu = ambil_scope(conn, proyek_id, disetujui=False)
+    proyek["anggota"] = conn.execute(
+        """SELECT u.id, u.nama, u.peran FROM anggota_proyek a JOIN pengguna u ON u.id = a.pengguna_id
+           WHERE a.proyek_id = %s ORDER BY u.nama""",
+        (proyek_id,),
+    ).fetchall()
+    proyek["ada_scope_menunggu"] = menunggu is not None
+    if pengguna["peran"] == "pm":
+        proyek["scope_menunggu"] = menunggu
+        proyek["calon_anggota"] = conn.execute(
+            "SELECT id, nama, peran FROM pengguna WHERE peran IN ('redteam', 'tw') ORDER BY nama"
+        ).fetchall()
+    elif berlaku:
+        # File mentah dan pertanyaan terbuka hanya untuk PM; tim memakai hasil yang sudah disetujui.
+        del berlaku["file_asli"], berlaku["info_kurang"]
+    proyek["scope_berlaku"] = berlaku
+    return proyek
+
+
+@router.post("/proyek/{proyek_id}/anggota")
+def atur_anggota(proyek_id: int, data: Anggota, conn: Koneksi, pm: PM):
+    """Ganti susunan tim dengan daftar yang dikirim."""
+    ambil_proyek(conn, proyek_id, pm)
+    ids = sorted(set(data.pengguna_ids))
+    sah = conn.execute(
+        "SELECT count(*) AS n FROM pengguna WHERE id = ANY(%s) AND peran IN ('redteam', 'tw')", (ids,)
+    ).fetchone()["n"]
+    if sah != len(ids):
+        raise HTTPException(422, "Anggota tim harus Red Team atau Technical Writer yang terdaftar.")
+    conn.execute("DELETE FROM anggota_proyek WHERE proyek_id = %s", (proyek_id,))
+    conn.execute(
+        "INSERT INTO anggota_proyek (proyek_id, pengguna_id) SELECT %s, unnest(%s::bigint[])", (proyek_id, ids)
+    )
+    catat_audit(conn, f"pengguna:{pm['id']}", "atur_anggota", f"proyek:{proyek_id}", {"pengguna_ids": ids})
+    return detail_proyek(proyek_id, conn, pm)
