@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { api, type Laporan, type Peran } from './api'
+import { GagalMuat, Kosong, Memuat } from './komponen'
 import { pesanGalat } from './umum'
 
 const STATUS: Record<Laporan['status'], string> = { draf: 'Draf', diajukan: 'Menunggu PM', dikembalikan: 'Dikembalikan', disetujui: 'Disetujui' }
@@ -73,13 +74,13 @@ export function BagianLaporan({ proyekId, peran, onBerubah }: { proyekId: number
     }
   }
 
-  const generate = () => jalankan(tanpaAi ? 'Menyusun laporan…' : 'AI sedang menyusun laporan…', async () => {
-    const r = await api<{ ai_berhasil: boolean; temuan_dikembalikan: number | null; laporan: Laporan[] }>(
+  const generate = () => jalankan(tanpaAi ? 'Menyusun laporan…' : 'AI sedang menyusun laporan. Biasanya kurang dari satu menit…', async () => {
+    const r = await api<{ ai_pesan: string | null; temuan_dikembalikan: number | null; laporan: Laporan[] }>(
       `/proyek/${proyekId}/laporan/generate`, 'POST', { jenis: 'pretest', pakai_ai: !tanpaAi })
     setSuntingan(null)
     setInfo(r.temuan_dikembalikan ? `AI mengembalikan temuan #${r.temuan_dikembalikan} ke Red Team, jadi laporan belum dibuat. Alasannya ada di temuan itu.`
-      : r.ai_berhasil ? 'Draf siap. Periksa bagian yang ditulis AI: ringkasan, rekomendasi, dan kesimpulan.'
-      : 'Draf dibuat tanpa AI. Isi bagian bertanda [Diisi Technical Writer: …].')
+      : r.ai_pesan || tanpaAi ? `${r.ai_pesan ?? ''} Draf dibuat tanpa AI. Isi bagian bertanda [Diisi Technical Writer: …].`.trim()
+      : 'Draf siap. Periksa bagian yang ditulis AI: ringkasan, rekomendasi, dan kesimpulan.')
     return r.laporan
   })
 
@@ -91,17 +92,18 @@ export function BagianLaporan({ proyekId, peran, onBerubah }: { proyekId: number
   return (
     <section className="kartu">
       <h2>Laporan</h2>
-      {daftar?.length === 0 && <p>{peran === 'redteam' ? 'Belum ada laporan yang disetujui.' : 'Belum ada laporan.'}</p>}
-      {tw && l?.status !== 'diajukan' && (
+      {!daftar && !galat && <Memuat teks="Memuat laporan…" />}
+      {daftar?.length === 0 && <Kosong judul="Belum ada laporan">{tw ? 'Laporan bisa dibuat setelah ada temuan yang diterima.' : peran === 'pm' ? 'Laporan disusun Technical Writer setelah ada temuan yang diterima.' : 'Laporan muncul di sini setelah disetujui PM.'}</Kosong>}
+      {tw && daftar && l?.status !== 'diajukan' && (
         <div className="generate">
           <label className="radio"><input type="checkbox" checked={tanpaAi} onChange={(e) => setTanpaAi(e.target.checked)} /> Susun tanpa AI</label>
-          <button disabled={!!sibuk || suntingan !== null} onClick={generate}>{l ? 'Generate versi baru' : 'Generate laporan pretest'}</button>
+          <button disabled={!!sibuk || suntingan !== null} onClick={generate}>{l ? 'Buat versi baru' : 'Buat draf laporan pretest'}</button>
           {l && l.status !== 'disetujui' && <p>Versi baru disusun dari temuan terbaru. Editan di versi {l.versi} tidak ikut terbawa.</p>}
         </div>
       )}
       <div aria-live="polite">
-        {galat && <p className="galat" role="alert">{galat}</p>}
-        {sibuk && <p>{sibuk}</p>}
+        {galat && (daftar ? <p className="galat" role="alert">{galat}</p> : <GagalMuat pesan={galat} onCoba={() => { setGalat(''); muat() }} />)}
+        {sibuk && <Memuat teks={sibuk} />}
         {info && <p className="info">{info}</p>}
       </div>
       {l && (

@@ -8,6 +8,7 @@ from app.agen_scope import IsiScope, baca_scope_dengan_ai, simpan_isi
 from app.aturan_temuan import kunci_proyek
 from app.db import catat_audit
 from app.keamanan import Koneksi
+from app.kuota import alasan_ai_gagal
 from app.pencocokan import cek_target
 from app.proyek import PM, ambil_proyek, ambil_scope, detail_proyek
 
@@ -22,7 +23,7 @@ class Persetujuan(BaseModel):
     deadline_dari: Literal["proyek", "scope"] | None = None
 
 
-def _versi_baru(conn: psycopg.Connection, proyek_id: int, file_asli: str) -> int:
+def versi_baru(conn: psycopg.Connection, proyek_id: int, file_asli: str) -> int:
     versi_id = conn.execute(
         """INSERT INTO scope_versi (proyek_id, nomor_versi, file_asli)
            SELECT %s, coalesce(max(nomor_versi), 0) + 1, %s FROM scope_versi WHERE proyek_id = %s RETURNING id""",
@@ -60,13 +61,13 @@ def upload_scope(proyek_id: int, file: UploadFile, conn: Koneksi, pm: PM):
         raise HTTPException(422, "File scope kosong atau bukan teks.")
 
     kunci_proyek(conn, proyek_id)
-    versi_id = _versi_baru(conn, proyek_id, isi)
+    versi_id = versi_baru(conn, proyek_id, isi)
     conn.execute("UPDATE proyek SET status = 'menunggu_scope' WHERE id = %s AND status = 'draft'", (proyek_id,))
     catat_audit(conn, f"pengguna:{pm['id']}", "upload_scope", f"scope_versi:{versi_id}", {"file": file.filename})
     conn.commit()  # simpan dan lepas kunci sebelum menunggu AI
 
     berhasil = baca_scope_dengan_ai(conn, versi_id, isi)
-    return {"ai_berhasil": berhasil, "proyek": detail_proyek(proyek_id, conn, pm)}
+    return {"ai_berhasil": berhasil, "ai_pesan": alasan_ai_gagal(conn, berhasil), "proyek": detail_proyek(proyek_id, conn, pm)}
 
 
 @router.put("/scope/{scope_id}")
@@ -74,7 +75,7 @@ def ubah_scope(scope_id: int, data: IsiScope, conn: Koneksi, pm: PM):
     """Draf diubah di tempat. Versi yang sudah disetujui tidak berubah: dibuat versi baru."""
     proyek, versi = _ambil_versi_terkunci(conn, scope_id, pm)
     if versi["disetujui_pada"]:
-        scope_id = _versi_baru(conn, proyek["id"], versi["file_asli"])
+        scope_id = versi_baru(conn, proyek["id"], versi["file_asli"])
     simpan_isi(conn, scope_id, data)
     catat_audit(conn, f"pengguna:{pm['id']}", "ubah_scope", f"scope_versi:{scope_id}")
     return detail_proyek(proyek["id"], conn, pm)

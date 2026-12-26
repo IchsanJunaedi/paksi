@@ -8,6 +8,7 @@ from pydantic import BaseModel, StringConstraints
 from app.agen_scope import Method
 from app.db import catat_audit
 from app.keamanan import Koneksi, Pengguna, wajib_peran
+from app.kuota import hari_ini
 
 router = APIRouter(prefix="/api")
 PM = Annotated[dict, Depends(wajib_peran("pm"))]
@@ -74,13 +75,22 @@ def buat_klien(data: KlienBaru, conn: Koneksi, pm: PM):
 
 @router.get("/proyek")
 def daftar_proyek(conn: Koneksi, pengguna: Pengguna):
+    """Termasuk angka untuk dashboard: sisa hari dan apa yang menunggu tindakan."""
     return conn.execute(
-        """SELECT p.id, p.nama, p.method, p.deadline, p.status, k.nama AS klien
+        """SELECT p.id, p.nama, p.method, p.deadline, p.status, k.nama AS klien, p.deadline - %s AS sisa_hari,
+                  (SELECT count(*) FROM temuan t WHERE t.proyek_id = p.id) AS temuan_total,
+                  (SELECT count(*) FROM temuan t WHERE t.proyek_id = p.id AND t.status = 'diterima') AS temuan_diterima,
+                  (SELECT count(*) FROM temuan t WHERE t.proyek_id = p.id AND t.status = 'dikirim') AS temuan_dikirim,
+                  (SELECT count(*) FROM temuan t WHERE t.proyek_id = p.id AND t.status = 'perlu_perbaikan')
+                      AS temuan_perlu_perbaikan,
+                  coalesce((SELECT s.disetujui_pada IS NULL FROM scope_versi s WHERE s.proyek_id = p.id
+                            ORDER BY s.nomor_versi DESC LIMIT 1), false) AS scope_menunggu,
+                  (SELECT l.status FROM laporan l WHERE l.proyek_id = p.id ORDER BY l.id DESC LIMIT 1) AS status_laporan
            FROM proyek p JOIN klien k ON k.id = p.klien_id
            WHERE %s = 'pm' OR EXISTS (
                SELECT 1 FROM anggota_proyek a WHERE a.proyek_id = p.id AND a.pengguna_id = %s)
-           ORDER BY p.deadline, p.id""",
-        (pengguna["peran"], pengguna["id"]),
+           ORDER BY (p.status = 'selesai'), p.deadline, p.id""",
+        (hari_ini(), pengguna["peran"], pengguna["id"]),
     ).fetchall()
 
 

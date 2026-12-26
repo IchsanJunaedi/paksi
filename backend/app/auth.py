@@ -1,5 +1,6 @@
 from typing import Literal
 
+import psycopg
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -21,6 +22,12 @@ class DataPengguna(BaseModel):
     peran: Literal["pm", "redteam", "tw"]
 
 
+def mulai_sesi(request: Request, conn: psycopg.Connection, pengguna: dict, aksi: str) -> None:
+    request.session.clear()
+    request.session["pengguna_id"] = pengguna["id"]
+    catat_audit(conn, f"pengguna:{pengguna['id']}", aksi, f"pengguna:{pengguna['id']}")
+
+
 @router.post("/login", response_model=DataPengguna)
 def login(data: DataLogin, request: Request, conn: Koneksi):
     pengguna = conn.execute(
@@ -30,9 +37,7 @@ def login(data: DataLogin, request: Request, conn: Koneksi):
     cocok = cek_password(data.password, pengguna["password_hash"] if pengguna else HASH_PALSU)
     if pengguna is None or not cocok:
         raise HTTPException(401, "Email atau password salah.")
-    request.session.clear()
-    request.session["pengguna_id"] = pengguna["id"]
-    catat_audit(conn, f"pengguna:{pengguna['id']}", "login", f"pengguna:{pengguna['id']}")
+    mulai_sesi(request, conn, pengguna, "login")
     return pengguna
 
 

@@ -14,6 +14,8 @@ assert NAMA_DB.startswith("paksi_test") and NAMA_DB.isidentifier()
 os.environ["DATABASE_URL"] = make_conninfo(URL_UTAMA, dbname=NAMA_DB)
 os.environ["SESSION_SECRET"] = "rahasia-khusus-tes"
 os.environ["COOKIE_SECURE"] = "false"
+os.environ["MODE_DEMO"] = "false"
+os.environ["AI_BATAS_HARIAN"] = "100000"
 
 from app.db import buka_koneksi, migrasi  # noqa: E402
 from app.seed import seed  # noqa: E402

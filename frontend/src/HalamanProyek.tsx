@@ -1,7 +1,8 @@
-import { useEffect, useState, type ChangeEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { api, type DetailProyek, type IsiScope, type ItemScope, type Method, type Peran, type Scope } from './api'
 import { BagianLaporan } from './Laporan'
 import { DaftarTemuan } from './Temuan'
+import { GagalMuat, Kosong, Memuat, PilihFile } from './komponen'
 import { NAMA_METHOD, NAMA_PERAN, NAMA_STATUS, pesanGalat, tanggal } from './umum'
 
 type Jalankan = (aksi: () => Promise<DetailProyek>, sukses?: string) => Promise<boolean>
@@ -50,7 +51,7 @@ function EditorScope({ scope, tombol, sibuk, onSimpan, onUbah }: {
     <form onSubmit={(e) => { e.preventDefault(); onSimpan(isi) }}>
       <div className="dua">
         <label>
-          Method
+          Metode
           <select value={isi.method ?? ''} onChange={(e) => ubah({ method: (e.target.value || null) as Method | null })}>
             <option value="">Kosong</option>
             {Object.entries(NAMA_METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -100,7 +101,7 @@ function Persetujuan({ proyek, scope, sibuk, belumDisimpan, onSetujui }: {
 
   return (
     <div className="setujui">
-      {bedaMethod && pilihan('Method', NAMA_METHOD[proyek.method], NAMA_METHOD[scope.method!], methodDari, setMethodDari)}
+      {bedaMethod && pilihan('Metode', NAMA_METHOD[proyek.method], NAMA_METHOD[scope.method!], methodDari, setMethodDari)}
       {bedaDeadline && pilihan('Deadline', tanggal(proyek.deadline), tanggal(scope.deadline), deadlineDari, setDeadlineDari)}
       {belumDisimpan && <p>Simpan perubahan dulu sebelum menyetujui.</p>}
       <button
@@ -146,6 +147,7 @@ function Tim({ proyek, sibuk, jalankan }: { proyek: DetailProyek; sibuk: boolean
     return (
       <section className="kartu">
         <h2>Tim</h2>
+        {proyek.anggota.length === 0 && <p>Belum ada anggota tim.</p>}
         <ul>{proyek.anggota.map((a) => <li key={a.id}>{a.nama} ({NAMA_PERAN[a.peran]})</li>)}</ul>
       </section>
     )
@@ -200,21 +202,18 @@ export function HalamanProyek({ id, peran }: { id: number; peran: Peran }) {
     }
   }
 
-  async function upload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
+  async function upload(file: File) {
     const data = new FormData()
     data.append('file', file)
-    let aiBerhasil = false
+    let pesanAi: string | null = null
     setMembaca(true)
     const ok = await jalankan(async () => {
-      const r = await api<{ ai_berhasil: boolean; proyek: DetailProyek }>(`/proyek/${id}/scope`, 'POST', data)
-      aiBerhasil = r.ai_berhasil
+      const r = await api<{ ai_pesan: string | null; proyek: DetailProyek }>(`/proyek/${id}/scope`, 'POST', data)
+      pesanAi = r.ai_pesan
       return r.proyek
     })
     setMembaca(false)
-    if (ok) setInfo(aiBerhasil ? 'Scope sudah dibaca AI. Periksa hasilnya sebelum menyetujui.' : 'AI tidak berhasil membaca scope. Isi secara manual di bawah.')
+    if (ok) setInfo(pesanAi ? `${pesanAi} File tersimpan; isi scope secara manual di bawah.` : 'Scope sudah dibaca AI. Periksa hasilnya sebelum menyetujui.')
   }
 
   const pesan = (
@@ -223,7 +222,14 @@ export function HalamanProyek({ id, peran }: { id: number; peran: Peran }) {
       {info && <p className="info">{info}</p>}
     </div>
   )
-  if (!proyek) return galat ? pesan : <p>Memuat…</p>
+  if (!proyek) {
+    return galat ? (
+      <>
+        <GagalMuat pesan={galat} onCoba={() => { setGalat(''); setLaporanBerubah((n) => n + 1) }} />
+        <p><a href="#">Kembali ke semua proyek</a></p>
+      </>
+    ) : <Memuat teks="Memuat proyek…" />
+  }
   const { scope_berlaku: berlaku, scope_menunggu: menunggu } = proyek
 
   return (
@@ -232,7 +238,7 @@ export function HalamanProyek({ id, peran }: { id: number; peran: Peran }) {
       <h1>{proyek.nama}</h1>
       <dl className="ringkas">
         <div><dt>Perusahaan</dt><dd>{proyek.klien}</dd></div>
-        <div><dt>Method</dt><dd>{NAMA_METHOD[proyek.method]}</dd></div>
+        <div><dt>Metode</dt><dd>{NAMA_METHOD[proyek.method]}</dd></div>
         <div><dt>Deadline</dt><dd>{tanggal(proyek.deadline)}</dd></div>
         <div><dt>Status</dt><dd>{NAMA_STATUS[proyek.status]}</dd></div>
       </dl>
@@ -245,9 +251,9 @@ export function HalamanProyek({ id, peran }: { id: number; peran: Peran }) {
       )}
       {pm && (
         <section className="kartu">
-          <h2>Upload scope</h2>
-          <label>File .md<input type="file" accept=".md" disabled={sibuk} onChange={upload} /></label>
-          {membaca && <p role="status">AI sedang membaca scope…</p>}
+          <h2>File scope</h2>
+          <PilihFile label="Unggah file .md" accept=".md" disabled={sibuk} onPilih={upload} />
+          {membaca && <Memuat teks="AI sedang membaca scope. Biasanya kurang dari satu menit…" />}
         </section>
       )}
       {pm && menunggu && <ScopeMenunggu key={menunggu.id} proyek={proyek} scope={menunggu} sibuk={sibuk} jalankan={jalankan} />}
@@ -264,7 +270,7 @@ export function HalamanProyek({ id, peran }: { id: number; peran: Peran }) {
           ) : <IsiScopeTampil scope={berlaku} />}
           {pm && !menunggu && <button className="sekunder" onClick={() => setMengubah(!mengubah)}>{mengubah ? 'Batal' : 'Ubah scope'}</button>}
         </section>
-      ) : !menunggu && !proyek.ada_scope_menunggu && <p>Belum ada scope.</p>}
+      ) : !menunggu && !proyek.ada_scope_menunggu && <Kosong judul="Belum ada scope">{pm ? 'Unggah file scope .md. AI akan membacanya, lalu Anda memeriksa dan menyetujuinya.' : 'PM belum mengunggah scope proyek ini.'}</Kosong>}
       {berlaku && <DaftarTemuan key={berlaku.id} proyekId={id} peran={peran} scope={berlaku} segarkan={laporanBerubah} onBerubah={() => setTemuanBerubah((n) => n + 1)} />}
       {berlaku && <BagianLaporan key={`${berlaku.id}-${temuanBerubah}`} proyekId={id} peran={peran} onBerubah={() => setLaporanBerubah((n) => n + 1)} />}
       <Tim proyek={proyek} sibuk={sibuk} jalankan={jalankan} />

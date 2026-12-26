@@ -12,6 +12,7 @@ from app.agen_temuan import periksa_temuan_dengan_ai
 from app.aturan_temuan import AturanDilanggar, kembalikan, kunci_proyek, pastikan_target_boleh, terima
 from app.db import catat_audit
 from app.keamanan import Koneksi, Pengguna, wajib_peran
+from app.kuota import alasan_ai_gagal
 from app.pencocokan import cek_target
 from app.proyek import ambil_proyek, ambil_scope
 
@@ -168,7 +169,7 @@ def kirim_temuan(temuan_id: int, conn: Koneksi, rt: RedTeam):
     conn.commit()  # simpan dan lepas kunci sebelum menunggu AI
 
     selesai = periksa_temuan_dengan_ai(conn, temuan_id)
-    return {"ai_selesai": selesai, "temuan": _satu(conn, temuan)}
+    return {"ai_selesai": selesai, "ai_pesan": alasan_ai_gagal(conn, selesai), "temuan": _satu(conn, temuan)}
 
 
 @router.post("/temuan/{temuan_id}/terima")

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, type Klien, type Method, type Proyek } from './api'
+import { api, type Klien, type Method, type Peran, type Proyek, type RingkasProyek } from './api'
+import { GagalMuat, Kosong, Memuat } from './komponen'
 import { NAMA_METHOD, NAMA_STATUS, pesanGalat, tanggal } from './umum'
 
 const KLIEN_BARU = 'baru'
@@ -55,7 +56,7 @@ function FormProyek() {
         )}
         <label>Nama proyek<input required maxLength={200} value={nama} onChange={(e) => setNama(e.target.value)} /></label>
         <label>
-          Method
+          Metode
           <select value={method} onChange={(e) => setMethod(e.target.value as Method)}>
             {Object.entries(NAMA_METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
@@ -68,39 +69,87 @@ function FormProyek() {
   )
 }
 
-export function DaftarProyek({ pm }: { pm: boolean }) {
-  const [proyek, setProyek] = useState<Proyek[]>()
+const sisa = (n: number) => (n < 0 ? `Lewat ${-n} hari` : n === 0 ? 'Hari ini' : `${n} hari lagi`)
+const MENDESAK = 7
+
+/** Yang menunggu tindakan dari peran ini. */
+function tugas(p: RingkasProyek, peran: Peran): string[] {
+  const t: string[] = []
+  if (peran === 'pm') {
+    if (p.status === 'draft') t.push('Unggah scope')
+    if (p.scope_menunggu) t.push('Periksa scope')
+    if (p.status_laporan === 'diajukan') t.push('Periksa laporan')
+  }
+  if (peran === 'redteam' && p.temuan_perlu_perbaikan) t.push(`Perbaiki ${p.temuan_perlu_perbaikan} temuan`)
+  if (peran === 'tw') {
+    if (p.temuan_dikirim) t.push(`Periksa ${p.temuan_dikirim} temuan`)
+    if (p.status_laporan === 'dikembalikan') t.push('Perbaiki laporan')
+  }
+  return t
+}
+
+function KartuProyek({ p, peran }: { p: RingkasProyek; peran: Peran }) {
+  const selesai = p.status === 'selesai'
+  const gaya = selesai ? '' : p.sisa_hari < 0 ? 'lewat' : p.sisa_hari <= MENDESAK ? 'perlu_perbaikan' : ''
+  return (
+    <li>
+      <a className="kartu proyek" href={`#proyek/${p.id}`}>
+        <div>
+          <strong>{p.nama}</strong>
+          <span className="keterangan">{p.klien} · {NAMA_METHOD[p.method]}</span>
+        </div>
+        <div>
+          <span className="keterangan">Status</span>
+          <span>{NAMA_STATUS[p.status]}</span>
+        </div>
+        <div>
+          <span className="keterangan">Deadline</span>
+          <span>{tanggal(p.deadline)} {!selesai && <span className={`label ${gaya}`}>{sisa(p.sisa_hari)}</span>}</span>
+        </div>
+        <div>
+          <span className="keterangan">Temuan diterima</span>
+          <span>{p.temuan_total ? `${p.temuan_diterima} dari ${p.temuan_total}` : 'Belum ada temuan'}</span>
+        </div>
+        {tugas(p, peran).length > 0 && <p className="tugas"><strong>Perlu Anda kerjakan:</strong> {tugas(p, peran).join(', ')}</p>}
+      </a>
+    </li>
+  )
+}
+
+export function DaftarProyek({ peran }: { peran: Peran }) {
+  const [proyek, setProyek] = useState<RingkasProyek[]>()
   const [galat, setGalat] = useState('')
+  const [ulang, setUlang] = useState(0)
+  const pm = peran === 'pm'
 
   useEffect(() => {
-    api<Proyek[]>('/proyek').then(setProyek, (e) => setGalat(pesanGalat(e)))
-  }, [])
+    api<RingkasProyek[]>('/proyek').then(setProyek, (e) => setGalat(pesanGalat(e)))
+  }, [ulang])
+
+  const aktif = proyek?.filter((p) => p.status !== 'selesai') ?? []
+  const angka: [string, number][] = [
+    ['Proyek aktif', aktif.length],
+    ['Lewat deadline', aktif.filter((p) => p.sisa_hari < 0).length],
+    [`Deadline dalam ${MENDESAK} hari`, aktif.filter((p) => p.sisa_hari >= 0 && p.sisa_hari <= MENDESAK).length],
+    ['Perlu Anda kerjakan', aktif.filter((p) => tugas(p, peran).length > 0).length],
+    ['Selesai', (proyek?.length ?? 0) - aktif.length],
+  ]
 
   return (
     <>
       <h1>Proyek</h1>
-      {galat && <p className="galat" role="alert">{galat}</p>}
-      {!proyek && !galat && <p>Memuat…</p>}
-      {proyek?.length === 0 && <p>{pm ? 'Belum ada proyek.' : 'Belum ada proyek yang ditugaskan kepada Anda.'}</p>}
-      {!!proyek?.length && (
-        <div className="gulir">
-          <table>
-            <thead><tr><th>Proyek</th><th>Klien</th><th>Method</th><th>Deadline</th><th>Status</th></tr></thead>
-            <tbody>
-              {proyek.map((p) => (
-                <tr key={p.id}>
-                  <td><a href={`#proyek/${p.id}`}>{p.nama}</a></td>
-                  <td>{p.klien}</td>
-                  <td>{NAMA_METHOD[p.method]}</td>
-                  <td>{tanggal(p.deadline)}</td>
-                  <td>{NAMA_STATUS[p.status]}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {galat && <GagalMuat pesan={galat} onCoba={() => { setGalat(''); setUlang((n) => n + 1) }} />}
+      {!proyek && !galat && <Memuat teks="Memuat proyek…" />}
+      {proyek?.length === 0 && (
+        <Kosong judul="Belum ada proyek">{pm ? 'Buat proyek pertama lewat formulir di bawah.' : 'Proyek muncul di sini setelah PM memasukkan Anda ke tim.'}</Kosong>
       )}
-      {pm && <FormProyek />}
+      {!!proyek?.length && (
+        <>
+          <dl className="angka">{angka.map(([nama, n]) => <div key={nama}><dt>{nama}</dt><dd>{n}</dd></div>)}</dl>
+          <ul className="daftar-proyek">{proyek.map((p) => <KartuProyek key={p.id} p={p} peran={peran} />)}</ul>
+        </>
+      )}
+      {pm && proyek && <FormProyek />}
     </>
   )
 }

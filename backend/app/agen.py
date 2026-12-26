@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app.config import wajib
 from app.db import catat_audit
+from app.kuota import pakai_satu
 
 MAKS_LANGKAH = 8
 BATAS_WAKTU = 90  # detik untuk satu tugas
@@ -70,6 +71,7 @@ def jalankan_agen(
     while langkah < MAKS_LANGKAH:
         if time.monotonic() - mulai > BATAS_WAKTU:
             raise RuntimeError("Agen melewati batas waktu.")
+        pakai_satu(conn)
         jawaban = klien.chat.completions.create(
             model=model, messages=riwayat, tools=[t.skema() for t in daftar_tool], temperature=0
         )

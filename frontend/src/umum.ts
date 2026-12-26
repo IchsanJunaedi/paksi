@@ -3,10 +3,10 @@ import type { Method, Peran, Proyek } from './api'
 export const NAMA_PERAN: Record<Peran, string> = { pm: 'PM', redteam: 'Red Team', tw: 'Technical Writer' }
 export const NAMA_METHOD: Record<Method, string> = { black_box: 'Black box', grey_box: 'Grey box', white_box: 'White box' }
 export const NAMA_STATUS: Record<Proyek['status'], string> = {
-  draft: 'Draft',
+  draft: 'Belum ada scope',
   menunggu_scope: 'Menunggu scope',
   berjalan: 'Berjalan',
-  review_laporan: 'Review laporan',
+  review_laporan: 'Laporan diperiksa PM',
   selesai: 'Selesai',
 }
 

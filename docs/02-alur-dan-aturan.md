@@ -41,3 +41,6 @@
 - Di PDF, evidence PNG dan JPG tampil sebagai gambar. Evidence PDF dan TXT hanya disebut nama file dan keterangannya.
 - TW bisa memilih menyusun laporan tanpa AI. Bagian yang biasanya ditulis AI dikosongkan dan wajib diisi sebelum diajukan.
 - Red Team bisa melihat dan mengunduh laporan yang sudah disetujui, tetapi tidak melihat drafnya.
+- Jejak audit hanya bisa dilihat PM, dan membedakan aksi manusia dan AI.
+- Mode demo (MODE_DEMO=true) mengaktifkan masuk cepat ke akun demo tanpa password dan mengisi data contoh karangan kalau database belum punya proyek. Di luar mode demo keduanya mati.
+- Jumlah permintaan ke model dibatasi per hari (WIB) untuk seluruh aplikasi lewat AI_BATAS_HARIAN, bawaannya 200. Kalau habis, pekerjaan dilanjutkan manual.

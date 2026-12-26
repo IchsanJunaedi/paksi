@@ -31,6 +31,28 @@ export type Proyek = {
   deadline: string
   status: 'draft' | 'menunggu_scope' | 'berjalan' | 'review_laporan' | 'selesai'
 }
+export type RingkasProyek = Proyek & {
+  sisa_hari: number
+  temuan_total: number
+  temuan_diterima: number
+  temuan_dikirim: number
+  temuan_perlu_perbaikan: number
+  scope_menunggu: boolean
+  status_laporan: Laporan['status'] | null
+}
+export type BarisAudit = {
+  id: number
+  waktu: string
+  aktor: 'ai' | 'manusia'
+  nama: string | null
+  peran: Peran | null
+  aksi: string
+  objek: string
+  detail: Record<string, unknown>
+  proyek_id: number | null
+  proyek: string | null
+}
+export type HalamanAudit = { baris: BarisAudit[]; ada_lagi: boolean; ai_hari_ini: { terpakai: number; batas: number } }
 export type DetailProyek = Proyek & {
   anggota: Anggota[]
   scope_berlaku: Scope | null
@@ -90,15 +112,15 @@ export async function api<T>(jalur: string, metode = 'GET', data?: unknown): Pro
       body: data === undefined || data instanceof FormData ? data : JSON.stringify(data),
     })
   } catch {
-    throw new GalatApi(0, 'Server tidak bisa dihubungi.')
+    throw new GalatApi(0, 'Server tidak bisa dihubungi. Periksa koneksi internet, lalu coba lagi.')
   }
   if (!r.ok) {
+    if (r.status >= 500) throw new GalatApi(r.status, 'Server sedang bermasalah. Coba lagi sebentar.')
+    if (r.status === 401 && !['/login', '/saya'].includes(jalur)) dispatchEvent(new Event('sesi-habis'))
     const isi = await r.json().catch(() => null)
     const detail = isi?.detail
     if (typeof detail?.pesan === 'string') throw new GalatApi(r.status, detail.pesan, detail)
-    const pesan = Array.isArray(detail)
-      ? detail.map((d: { msg: string }) => d.msg.replace('Value error, ', '')).join(' ')
-      : detail
+    const pesan = detail
     throw new GalatApi(r.status, typeof pesan === 'string' && pesan ? pesan : `Terjadi kesalahan (${r.status}).`)
   }
   return r.status === 204 ? (undefined as T) : r.json()

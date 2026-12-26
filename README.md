@@ -28,3 +28,12 @@ dan frontend. Setelah muncul "PAKSI siap", buka http://localhost:5173.
 
 Tekan Ctrl+C untuk mematikan backend dan frontend. Database tetap menyala; matikan dengan `docker compose stop`.
 Data tidak hilang.
+
+## Mode demo dan batas AI
+
+Diatur di `.env`; jalankan ulang `./run.sh` setelah mengubahnya.
+
+- `MODE_DEMO=true` menampilkan tombol masuk cepat untuk akun PM, Red Team, dan Technical Writer, dan mengisi data contoh
+  karangan kalau database belum punya proyek. Siapa pun yang membuka alamatnya bisa masuk, jadi jangan dipakai untuk data nyata.
+- `AI_BATAS_HARIAN` membatasi jumlah permintaan ke model per hari (WIB) untuk seluruh aplikasi. Kalau habis, semua
+  pekerjaan tetap bisa dilakukan manual.

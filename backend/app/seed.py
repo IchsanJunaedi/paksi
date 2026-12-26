@@ -24,7 +24,13 @@ def seed(conn: psycopg.Connection, password: str) -> None:
 
 
 if __name__ == "__main__":
+    from app.contoh import isi_contoh
+    from app.demo import mode_demo
+
     with buka_koneksi() as koneksi:
         migrasi(koneksi)
         seed(koneksi, wajib("DEMO_PASSWORD"))
+        terisi = mode_demo() and isi_contoh(koneksi)
     print("Akun demo siap:", ", ".join(email for _, email, _ in AKUN_DEMO))
+    if terisi:
+        print("Data contoh karangan sudah diisi.")

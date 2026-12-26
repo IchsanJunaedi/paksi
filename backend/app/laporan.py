@@ -1,5 +1,4 @@
 from typing import Annotated, Literal
-from zoneinfo import ZoneInfo
 
 import psycopg
 from fastapi import APIRouter, HTTPException, Response
@@ -13,13 +12,13 @@ from app.aturan_temuan import kunci_proyek
 from app.db import catat_audit
 from app.keamanan import Koneksi, Pengguna
 from app.pdf import buat_pdf
+from app.kuota import WIB, alasan_ai_gagal
 from app.proyek import PM, ambil_proyek, ambil_scope
 from app.susun_laporan import PENANDA_KOSONG, SEVERITY, susun_pretest, tanggal
 from app.temuan import TW, Alasan
 
 router = APIRouter(prefix="/api")
 BISA_DIEDIT = ["draf", "dikembalikan"]
-WIB = ZoneInfo("Asia/Jakarta")
 
 
 class Generate(BaseModel):
@@ -31,7 +30,7 @@ class IsiLaporan(BaseModel):
     isi_markdown: Annotated[str, StringConstraints(min_length=1, max_length=500_000)]
 
 
-def _temuan_diterima(conn: psycopg.Connection, proyek_id: int) -> list[dict]:
+def temuan_diterima(conn: psycopg.Connection, proyek_id: int) -> list[dict]:
     daftar = conn.execute(
         """SELECT t.id, t.judul, t.target, t.deskripsi, t.langkah, t.dampak, t.severity,
                coalesce((SELECT jsonb_agg(jsonb_build_object('id', e.id, 'nama_file', e.nama_file,
@@ -54,7 +53,7 @@ def _masalah(conn: psycopg.Connection, laporan: dict) -> list[str]:
     scope = ambil_scope(conn, laporan["proyek_id"], disetujui=True)
     if scope["id"] != laporan["scope_versi_id"]:
         masalah.append("Scope sudah berganti versi sejak draf dibuat. Generate ulang laporan.")
-    kini = {t["id"]: t for t in _temuan_diterima(conn, laporan["proyek_id"])}
+    kini = {t["id"]: t for t in temuan_diterima(conn, laporan["proyek_id"])}
     basi = [i for i, isi in _salinan(conn, laporan["id"]).items() if kini.get(i) != isi]
     if basi:
         nomor = ", ".join(f"#{i}" for i in sorted(basi))
@@ -76,7 +75,7 @@ def _daftar(conn: psycopg.Connection, proyek_id: int, hanya_disetujui: bool = Fa
         l["masalah"] = _masalah(conn, l) if aktif else []
         termuat = set(_salinan(conn, l["id"]))
         l["temuan_belum_masuk"] = (
-            [t["id"] for t in _temuan_diterima(conn, proyek_id) if t["id"] not in termuat] if aktif else []
+            [t["id"] for t in temuan_diterima(conn, proyek_id) if t["id"] not in termuat] if aktif else []
         )
     return daftar
 
@@ -107,7 +106,7 @@ def _bahan(conn: psycopg.Connection, proyek_id: int, tw: dict) -> tuple[dict, di
         raise HTTPException(422, "Laporan hanya bisa dibuat setelah scope disetujui.")
     if conn.execute("SELECT 1 FROM laporan WHERE proyek_id = %s AND status = 'diajukan'", (proyek_id,)).fetchone():
         raise HTTPException(409, "Laporan sedang diperiksa PM. Tunggu keputusannya dulu.")
-    temuan = _temuan_diterima(conn, proyek_id)
+    temuan = temuan_diterima(conn, proyek_id)
     if not temuan:
         raise HTTPException(422, "Belum ada temuan berstatus diterima.")
     return proyek, scope, temuan
@@ -118,6 +117,22 @@ def daftar_laporan(proyek_id: int, conn: Koneksi, pengguna: Pengguna):
     """Red Team hanya melihat laporan yang sudah disetujui."""
     ambil_proyek(conn, proyek_id, pengguna)
     return _daftar(conn, proyek_id, hanya_disetujui=pengguna["peran"] == "redteam")
+
+
+def simpan_laporan(conn: psycopg.Connection, proyek: dict, scope: dict, temuan: list[dict], narasi: dict | None) -> int:
+    """Buat versi draf baru beserta salinan temuannya."""
+    laporan_id = conn.execute(
+        """INSERT INTO laporan (proyek_id, jenis, versi, scope_versi_id, isi_markdown)
+           SELECT %s, 'pretest', coalesce(max(versi), 0) + 1, %s, %s
+           FROM laporan WHERE proyek_id = %s AND jenis = 'pretest' RETURNING id""",
+        (proyek["id"], scope["id"], susun_pretest(proyek, scope, temuan, narasi), proyek["id"]),
+    ).fetchone()["id"]
+    for t in temuan:
+        conn.execute(
+            "INSERT INTO laporan_temuan (laporan_id, temuan_id, isi) VALUES (%s, %s, %s)", (laporan_id, t["id"], Jsonb(t))
+        )
+    _ubah_status_proyek(conn, proyek["id"], "berjalan")
+    return laporan_id
 
 
 @router.post("/proyek/{proyek_id}/laporan/generate", status_code=201)
@@ -133,28 +148,23 @@ def generate_laporan(proyek_id: int, data: Generate, conn: Koneksi, tw: TW):
     if data.pakai_ai:
         narasi, dikembalikan = susun_narasi(conn, proyek, scope, temuan)
     if dikembalikan:
-        return {"ai_berhasil": True, "temuan_dikembalikan": dikembalikan, "laporan": _daftar(conn, proyek_id)}
+        return {"ai_berhasil": True, "ai_pesan": None, "temuan_dikembalikan": dikembalikan, "laporan": _daftar(conn, proyek_id)}
 
     kunci_proyek(conn, proyek_id)
     _, scope_kini, temuan_kini = _bahan(conn, proyek_id, tw)
     if scope_kini["id"] != scope["id"] or temuan_kini != temuan:
         raise HTTPException(409, "Temuan atau scope berubah saat laporan disusun. Coba generate lagi.")
-    laporan_id = conn.execute(
-        """INSERT INTO laporan (proyek_id, jenis, versi, scope_versi_id, isi_markdown)
-           SELECT %s, 'pretest', coalesce(max(versi), 0) + 1, %s, %s
-           FROM laporan WHERE proyek_id = %s AND jenis = 'pretest' RETURNING id""",
-        (proyek_id, scope["id"], susun_pretest(proyek, scope, temuan, narasi), proyek_id),
-    ).fetchone()["id"]
-    for t in temuan:
-        conn.execute(
-            "INSERT INTO laporan_temuan (laporan_id, temuan_id, isi) VALUES (%s, %s, %s)", (laporan_id, t["id"], Jsonb(t))
-        )
-    _ubah_status_proyek(conn, proyek_id, "berjalan")
+    laporan_id = simpan_laporan(conn, proyek, scope, temuan, narasi)
     catat_audit(
         conn, f"pengguna:{tw['id']}", "generate_laporan", f"laporan:{laporan_id}",
         {"pakai_ai": data.pakai_ai, "ai_berhasil": narasi is not None},
     )
-    return {"ai_berhasil": narasi is not None, "temuan_dikembalikan": None, "laporan": _daftar(conn, proyek_id)}
+    return {
+        "ai_berhasil": narasi is not None,
+        "ai_pesan": alasan_ai_gagal(conn, narasi is not None) if data.pakai_ai else None,
+        "temuan_dikembalikan": None,
+        "laporan": _daftar(conn, proyek_id),
+    }
 
 
 @router.put("/laporan/{laporan_id}")

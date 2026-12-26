@@ -65,14 +65,14 @@ def status_proyek(c, proyek_id):
 
 def test_alur_penuh_dengan_ai(klien_http, monkeypatch):
     c = klien_http
-    proyek_id, (low, high) = siap(c, {"severity": "low", "judul": "Header kurang"}, {})
+    proyek_id, (low, high) = siap(c, {"severity": "low", "judul": "Sesi tidak berakhir"}, {})
     pasang_llm(monkeypatch, [("baca_proyek", {}), ("baca_temuan", {"temuan_ids": [low, high]})],
                [("simpan_draf_laporan", narasi([low, high]))])
     r = generate(c, proyek_id)
     assert r.status_code == 201 and r.json()["ai_berhasil"]
     l = r.json()["laporan"][0]
     assert (l["versi"], l["status"], l["masalah"]) == (1, "draf", [])
-    assert f"5.1 {TEMUAN['judul']}" in l["isi_markdown"] and "5.2 Header kurang" in l["isi_markdown"]  # urut severity
+    assert f"5.1 {TEMUAN['judul']}" in l["isi_markdown"] and "5.2 Sesi tidak berakhir" in l["isi_markdown"]  # urut severity
     assert c.get(f"/api/laporan/{l['id']}/pdf").status_code == 409
 
     assert c.post(f"/api/laporan/{l['id']}/ajukan").json()[0]["status"] == "diajukan"

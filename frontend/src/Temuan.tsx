@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, GalatApi, type IsiTemuan, type PenolakanScope, type Peran, type Scope, type Severity, type Temuan } from './api'
+import { GagalMuat, Kosong, Memuat, PilihFile } from './komponen'
 import { pesanGalat } from './umum'
 
 const STATUS: Record<Temuan['status'], string> = {
-  draft: 'Draft', dikirim: 'Menunggu pemeriksaan', perlu_perbaikan: 'Perlu perbaikan', diterima: 'Diterima',
+  draft: 'Belum dikirim', dikirim: 'Menunggu pemeriksaan', perlu_perbaikan: 'Perlu perbaikan', diterima: 'Diterima',
 }
 const SEVERITY: Severity[] = ['critical', 'high', 'medium', 'low', 'info']
 const KOSONG: IsiTemuan = { judul: '', target: '', deskripsi: '', langkah: '', dampak: '', severity: null }
@@ -82,7 +83,6 @@ function KartuTemuan({ temuan: t, peran, scope, onUbah }: { temuan: Temuan; pera
   const [sibuk, setSibuk] = useState('')
   const [file, setFile] = useState<File>()
   const [keterangan, setKeterangan] = useState('')
-  const [nomorUnggah, setNomorUnggah] = useState(0) // mengganti key mengosongkan input file
   const [alasan, setAlasan] = useState('')
   const bisaDiubah = peran === 'redteam' && t.status !== 'dikirim'
   const bisaDiterima = peran === 'tw' && (t.status === 'dikirim' || t.status === 'perlu_perbaikan')
@@ -103,9 +103,9 @@ function KartuTemuan({ temuan: t, peran, scope, onUbah }: { temuan: Temuan; pera
     }
   }
 
-  const kirim = () => jalankan('AI sedang memeriksa temuan…', async () => {
-    const r = await api<{ ai_selesai: boolean; temuan: Temuan }>(`/temuan/${t.id}/kirim`, 'POST')
-    setInfo(r.ai_selesai ? 'Pemeriksaan AI selesai.' : 'AI tidak menyelesaikan pemeriksaan. Temuan sudah terkirim dan akan diperiksa manual oleh Technical Writer.')
+  const kirim = () => jalankan('AI sedang memeriksa temuan. Biasanya kurang dari satu menit…', async () => {
+    const r = await api<{ ai_pesan: string | null; temuan: Temuan }>(`/temuan/${t.id}/kirim`, 'POST')
+    setInfo(r.ai_pesan ? `${r.ai_pesan} Temuan sudah terkirim dan akan diperiksa manual oleh Technical Writer.` : 'Pemeriksaan AI selesai.')
     return r.temuan
   })
 
@@ -118,7 +118,6 @@ function KartuTemuan({ temuan: t, peran, scope, onUbah }: { temuan: Temuan; pera
     if (await jalankan('Mengunggah…', () => api(`/temuan/${t.id}/evidence`, 'POST', data))) {
       setFile(undefined)
       setKeterangan('')
-      setNomorUnggah((n) => n + 1)
     }
   }
 
@@ -157,14 +156,15 @@ function KartuTemuan({ temuan: t, peran, scope, onUbah }: { temuan: Temuan; pera
           {bisaDiubah && t.status === 'diterima' && <p className="peringatan">Temuan ini sudah diterima. Kalau isi atau evidence diubah, temuan harus dikirim dan diperiksa ulang.</p>}
           {bisaDiubah && (
             <form onSubmit={unggah}>
-              <label>File evidence (PNG, JPG, PDF, atau TXT, maksimal 5 MB)<input key={nomorUnggah} type="file" required accept=".png,.jpg,.jpeg,.pdf,.txt" onChange={(e) => setFile(e.target.files?.[0])} /></label>
+              <PilihFile label="Pilih file evidence" accept=".png,.jpg,.jpeg,.pdf,.txt" file={file} disabled={!!sibuk} onPilih={setFile} />
+              <p className="keterangan">PNG, JPG, PDF, atau TXT, maksimal 5 MB.</p>
               <label>Keterangan<input maxLength={1000} value={keterangan} onChange={(e) => setKeterangan(e.target.value)} /></label>
               <button className="sekunder" disabled={!!sibuk || !file}>Tambah evidence</button>
             </form>
           )}
           <Galat e={galat} />
           <div aria-live="polite">
-            {sibuk && <p>{sibuk}</p>}
+            {sibuk && <Memuat teks={sibuk} />}
             {info && <p className="info">{info}</p>}
           </div>
           {bisaDiubah && (
@@ -195,22 +195,24 @@ export function DaftarTemuan({ proyekId, peran, scope, segarkan, onBerubah }: {
   const [daftar, setDaftar] = useState<Temuan[]>()
   const [galat, setGalat] = useState<unknown>()
   const [membuat, setMembuat] = useState(false)
+  const [ulang, setUlang] = useState(0)
 
   useEffect(() => {
     api<Temuan[]>(`/proyek/${proyekId}/temuan`).then(setDaftar, setGalat)
-  }, [proyekId, segarkan])
+  }, [proyekId, segarkan, ulang])
 
   return (
     <section className="kartu">
       <h2>Temuan</h2>
-      <Galat e={galat} />
-      {daftar?.length === 0 && <p>Belum ada temuan.</p>}
+      {!!galat && <GagalMuat pesan={pesanGalat(galat)} onCoba={() => { setGalat(undefined); setUlang((n) => n + 1) }} />}
+      {!daftar && !galat && <Memuat teks="Memuat temuan…" />}
+      {daftar?.length === 0 && !membuat && <Kosong judul="Belum ada temuan">{peran === 'redteam' ? 'Catat temuan pertama, lampirkan evidence, lalu kirim untuk diperiksa.' : 'Temuan muncul di sini setelah dibuat Red Team.'}</Kosong>}
       {daftar?.map((t) => (
         <KartuTemuan key={t.id} temuan={t} peran={peran} scope={scope} onUbah={(baru) => { setDaftar((d) => d?.map((x) => (x.id === baru.id ? baru : x))); onBerubah() }} />
       ))}
       {peran === 'redteam' && daftar && (membuat ? (
         <FormTemuan
-          awal={KOSONG} tombol="Simpan draft" scope={scope} onBatal={() => setMembuat(false)}
+          awal={KOSONG} tombol="Simpan temuan" scope={scope} onBatal={() => setMembuat(false)}
           onSimpan={async (isi) => {
             const baru = await api<Temuan>(`/proyek/${proyekId}/temuan`, 'POST', isi)
             setDaftar((d) => [...(d ?? []), baru])

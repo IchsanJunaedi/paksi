@@ -15,6 +15,7 @@
 | laporan | id, proyek_id, jenis (pretest, retest, final), versi (per jenis), laporan_acuan_id, scope_versi_id, isi_markdown, status, alasan_kembali, disetujui_oleh, disetujui_pada |
 | laporan_temuan | laporan_id, temuan_id, salinan isi temuan saat draf dibuat |
 | hasil_retest | laporan_id, temuan_id, hasil (diperbaiki, sebagian, belum), catatan |
+| pemakaian_ai | tanggal, jumlah (permintaan ke model pada hari itu) |
 | audit_log | id, waktu, aktor (pengguna atau ai), aksi, objek, detail |
 
 ## Endpoint
@@ -29,7 +30,8 @@
 - POST /api/proyek/{id}/laporan/generate (jenis, pakai_ai) ; PUT /api/laporan/{id}
 - POST /api/laporan/{id}/ajukan ; POST /api/laporan/{id}/setujui ; POST /api/laporan/{id}/kembalikan
 - GET /api/laporan/{id}/pdf
-- GET /api/audit
+- GET /api/demo (apakah mode demo aktif) ; POST /api/login-demo (404 kalau mode demo mati)
+- GET /api/audit (khusus PM; saring dengan aktor dan proyek_id)
 
 ## Akun demo (dummy)
 Satu akun per peran, dibuat oleh skrip seed. Password diambil dari .env.

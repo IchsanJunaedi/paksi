@@ -24,12 +24,12 @@ def test_susun_laporan(klien_http, conn):
             "dampak": "",
         },
         {
-            "judul": "Versi server terlihat di header",
-            "target": "203.0.113.10",
+            "judul": "Sesi tetap berlaku setelah logout",
+            "target": "https://shop.contoh.test/keluar",
             "severity": "low",
-            "deskripsi": "Header Server menampilkan nama dan versi web server.",
-            "langkah": "1. Kirim permintaan GET. 2. Baca header Server pada respons.",
-            "dampak": "Memudahkan penyerang mencari kelemahan yang sesuai versi.",
+            "deskripsi": "Server tidak menghapus sesi saat logout, sehingga cookie lama masih bisa dipakai.",
+            "langkah": "1. Login dan salin cookie. 2. Logout. 3. Pakai cookie lama. 4. Akun masih terbuka.",
+            "dampak": "Sesi di komputer bersama bisa dipakai orang lain.",
         },
     )
     r = generate(c, proyek_id).json()

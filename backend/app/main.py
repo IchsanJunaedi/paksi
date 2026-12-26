@@ -1,12 +1,16 @@
 import os
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import auth, laporan, proyek, scope, temuan
+from app import audit, auth, demo, laporan, proyek, scope, temuan
 from app.config import wajib
+from app.kuota import batas_harian
+from app.pesan_galat import tangani_validasi
 
-app = FastAPI(title="PAKSI")
+batas_harian()  # gagal di awal kalau AI_BATAS_HARIAN bukan angka
+app = FastAPI(title="PAKSI", exception_handlers={RequestValidationError: tangani_validasi})
 app.add_middleware(
     SessionMiddleware,
     secret_key=wajib("SESSION_SECRET"),
@@ -15,5 +19,5 @@ app.add_middleware(
     same_site="lax",
     https_only=os.getenv("COOKIE_SECURE", "false").lower() == "true",
 )
-for modul in (auth, proyek, scope, temuan, laporan):
+for modul in (auth, demo, proyek, scope, temuan, laporan, audit):
     app.include_router(modul.router)

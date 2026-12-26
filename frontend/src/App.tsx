@@ -1,33 +1,46 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, GalatApi, type Pengguna } from './api'
+import { api, GalatApi, type Peran, type Pengguna } from './api'
+import { HalamanAudit } from './Audit'
 import { DaftarProyek } from './DaftarProyek'
 import { HalamanProyek } from './HalamanProyek'
+import { Memuat } from './komponen'
 import { NAMA_PERAN, pesanGalat } from './umum'
 
-const proyekDariHash = () => Number(/^#proyek\/(\d+)$/.exec(location.hash)?.[1]) || null
+const bacaHash = () => location.hash.replace(/^#/, '')
+const proyekDariHash = (hash: string) => Number(/^proyek\/(\d+)$/.exec(hash)?.[1]) || null
 
-function Login({ onMasuk }: { onMasuk: (p: Pengguna) => void }) {
+function Login({ info, onMasuk }: { info: string; onMasuk: (p: Pengguna) => void }) {
+  const [demo, setDemo] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [galat, setGalat] = useState('')
   const [memuat, setMemuat] = useState(false)
 
-  async function kirim(e: FormEvent) {
-    e.preventDefault()
+  useEffect(() => {
+    api<{ aktif: boolean }>('/demo').then((d) => setDemo(d.aktif), () => {})
+  }, [])
+
+  async function masuk(aksi: () => Promise<Pengguna>) {
     setGalat('')
     setMemuat(true)
     try {
-      onMasuk(await api<Pengguna>('/login', 'POST', { email, password }))
+      onMasuk(await aksi())
     } catch (err) {
       setGalat(pesanGalat(err))
       setMemuat(false)
     }
   }
 
+  const kirim = (e: FormEvent) => {
+    e.preventDefault()
+    masuk(() => api('/login', 'POST', { email, password }))
+  }
+
   return (
     <main className="login">
       <h1>PAKSI</h1>
       <p>Ruang kerja konsultan pentest</p>
+      {info && <p className="info">{info}</p>}
       <form onSubmit={kirim}>
         <label>
           Email
@@ -40,6 +53,15 @@ function Login({ onMasuk }: { onMasuk: (p: Pengguna) => void }) {
         {galat && <p className="galat" role="alert">{galat}</p>}
         <button disabled={memuat}>{memuat ? 'Memeriksa…' : 'Masuk'}</button>
       </form>
+      {demo && (
+        <section className="demo">
+          <h2>Coba akun demo</h2>
+          <p className="keterangan">Masuk tanpa password. Semua data di sini karangan.</p>
+          {(Object.keys(NAMA_PERAN) as Peran[]).map((p) => (
+            <button key={p} className="sekunder" disabled={memuat} onClick={() => masuk(() => api('/login-demo', 'POST', { peran: p }))}>Masuk sebagai {NAMA_PERAN[p]}</button>
+          ))}
+        </section>
+      )}
     </main>
   )
 }
@@ -48,12 +70,16 @@ export default function App() {
   // undefined = sesi belum diperiksa, null = belum login
   const [pengguna, setPengguna] = useState<Pengguna | null>()
   const [galat, setGalat] = useState('')
-  const [proyekId, setProyekId] = useState(proyekDariHash)
+  const [info, setInfo] = useState('')
+  const [hash, setHash] = useState(bacaHash)
+  const proyekId = proyekDariHash(hash)
 
   useEffect(() => {
-    const ganti = () => setProyekId(proyekDariHash())
+    const ganti = () => { setHash(bacaHash()); scrollTo(0, 0) }
+    const habis = () => { setInfo('Sesi Anda sudah berakhir. Silakan masuk lagi.'); setPengguna(null) }
     addEventListener('hashchange', ganti)
-    return () => removeEventListener('hashchange', ganti)
+    addEventListener('sesi-habis', habis)
+    return () => { removeEventListener('hashchange', ganti); removeEventListener('sesi-habis', habis) }
   }, [])
 
   useEffect(() => {
@@ -74,22 +100,26 @@ export default function App() {
     }
   }
 
-  if (pengguna === undefined) return <p className="memuat">Memuat…</p>
+  if (pengguna === undefined) return <main><Memuat /></main>
 
   return (
     <>
       {galat && <p className="galat" role="alert">{galat}</p>}
       {pengguna === null ? (
-        <Login onMasuk={(p) => { setGalat(''); setPengguna(p) }} />
+        <Login info={info} onMasuk={(p) => { setGalat(''); setInfo(''); setPengguna(p) }} />
       ) : (
         <>
           <header>
             <a href="#"><strong>PAKSI</strong></a>
+            <nav>
+              <a href="#" aria-current={hash !== 'audit' ? 'page' : undefined}>Proyek</a>
+              {pengguna.peran === 'pm' && <a href="#audit" aria-current={hash === 'audit' ? 'page' : undefined}>Jejak audit</a>}
+            </nav>
             <span>{pengguna.nama} ({NAMA_PERAN[pengguna.peran]})</span>
-            <button onClick={keluar}>Keluar</button>
+            <button className="sekunder" onClick={keluar}>Keluar</button>
           </header>
           <main>
-            {proyekId ? <HalamanProyek key={proyekId} id={proyekId} peran={pengguna.peran} /> : <DaftarProyek pm={pengguna.peran === 'pm'} />}
+            {hash === 'audit' && pengguna.peran === 'pm' ? <HalamanAudit /> : proyekId ? <HalamanProyek key={proyekId} id={proyekId} peran={pengguna.peran} /> : <DaftarProyek peran={pengguna.peran} />}
           </main>
         </>
       )}
