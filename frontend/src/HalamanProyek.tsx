@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { api, type DetailProyek, type IsiScope, type ItemScope, type Method, type Pengguna, type Scope } from './api'
+import { api, kirimScope, type DetailProyek, type IsiScope, type ItemScope, type Method, type Pengguna, type Scope } from './api'
 import { EditorItem } from './ItemScope'
+import { KotakScope } from './KotakScope'
 import { BagianLaporan } from './Laporan'
 import { DaftarTemuan } from './Temuan'
-import { GagalMuat, Kosong, Lambang, Memuat, PilihFile, StatusProyek } from './komponen'
+import { GagalMuat, Kosong, Lambang, Memuat, StatusProyek } from './komponen'
 import { NAMA_METHOD, NAMA_PERAN, pesanGalat, tanggal } from './umum'
 
 type Jalankan = (aksi: () => Promise<DetailProyek>, sukses?: string) => Promise<boolean>
@@ -103,10 +104,12 @@ function ScopeMenunggu({ proyek, scope, sibuk, jalankan }: { proyek: DetailProye
   return (
     <section className="kartu">
       <h2>Scope versi {scope.nomor_versi}, menunggu persetujuan</h2>
+      {scope.items.length === 0 ? <p className="peringatan">AI belum berhasil memilah teks ini. Isi target dan larangan secara manual di bawah, atau tulis ulang scope.</p>
+        : <p>Periksa apakah AI sudah memilah dengan benar, lalu setujui supaya Red Team bisa mulai.</p>}
       {!!scope.info_kurang?.length && (
         <div className="peringatan">
           <strong>Informasi yang kurang</strong>
-          <ul>{scope.info_kurang.map((k, n) => <li key={n}>{k.pertanyaan}</li>)}</ul>
+          <ul>{scope.info_kurang.map((k, n) => <li key={n}>{k.pertanyaan}{k.bidang === 'method' && ` Kalau kosong, dipakai isian proyek: ${NAMA_METHOD[proyek.method]}.`}{k.bidang === 'deadline' && ` Kalau kosong, dipakai isian proyek: ${tanggal(proyek.deadline)}.`}</li>)}</ul>
         </div>
       )}
       <EditorScope
@@ -115,7 +118,7 @@ function ScopeMenunggu({ proyek, scope, sibuk, jalankan }: { proyek: DetailProye
           if (await jalankan(() => api(`/scope/${scope.id}`, 'PUT', isi), 'Perubahan scope tersimpan.')) setBelumDisimpan(false)
         }}
       />
-      <details><summary>Lihat file asli</summary><pre>{scope.file_asli}</pre></details>
+      <details><summary>Lihat teks asli</summary><pre>{scope.file_asli}</pre></details>
       <Persetujuan
         proyek={proyek} scope={scope} sibuk={sibuk} belumDisimpan={belumDisimpan}
         onSetujui={(p) => jalankan(() => api(`/scope/${scope.id}/setujui`, 'POST', p), 'Scope disetujui.')}
@@ -164,6 +167,7 @@ export function HalamanProyek({ id, pengguna, fokus }: { id: number; pengguna: P
   const [info, setInfo] = useState('')
   const [sibuk, setSibuk] = useState(false)
   const [membaca, setMembaca] = useState(false)
+  const [teksScope, setTeksScope] = useState('')
   const [mengubah, setMengubah] = useState(false)
   // Laporan memengaruhi status proyek dan temuan; temuan memengaruhi laporan.
   const [laporanBerubah, setLaporanBerubah] = useState(0)
@@ -189,18 +193,18 @@ export function HalamanProyek({ id, pengguna, fokus }: { id: number; pengguna: P
     }
   }
 
-  async function upload(file: File) {
-    const data = new FormData()
-    data.append('file', file)
+  async function bacaScope() {
     let pesanAi: string | null = null
     setMembaca(true)
     const ok = await jalankan(async () => {
-      const r = await api<{ ai_pesan: string | null; proyek: DetailProyek }>(`/proyek/${id}/scope`, 'POST', data)
+      const r = await kirimScope(id, teksScope)
       pesanAi = r.ai_pesan
       return r.proyek
     })
     setMembaca(false)
-    if (ok) setInfo(pesanAi ? `${pesanAi} File tersimpan; isi scope secara manual di bawah.` : 'Scope sudah dibaca AI. Periksa hasilnya sebelum menyetujui.')
+    if (!ok) return
+    setTeksScope('')
+    setInfo(pesanAi ? `${pesanAi} Teks tersimpan; isi scope secara manual di bawah.` : 'Scope sudah dipilah AI. Periksa hasilnya sebelum menyetujui.')
   }
 
   const pesan = (
@@ -245,9 +249,14 @@ export function HalamanProyek({ id, pengguna, fokus }: { id: number; pengguna: P
       )}
       {pm && (
         <section className="kartu">
-          <h2>File scope</h2>
-          <PilihFile label="Unggah file .md" accept=".md" disabled={sibuk} onPilih={upload} />
-          {membaca && <Memuat teks="AI sedang membaca scope. Biasanya kurang dari satu menit…" />}
+          <details key={String(!berlaku && !menunggu)} open={!berlaku && !menunggu}>
+            <summary>{berlaku || menunggu ? 'Tulis ulang scope' : 'Isi scope'}</summary>
+            <form onSubmit={(e) => { e.preventDefault(); bacaScope() }}>
+              <KotakScope teks={teksScope} wajib disabled={sibuk} onUbah={setTeksScope} />
+              {membaca && <Memuat teks="AI sedang memilah scope. Biasanya kurang dari satu menit…" />}
+              <button disabled={sibuk}>Pilah dengan AI</button>
+            </form>
+          </details>
         </section>
       )}
       {pm && menunggu && <ScopeMenunggu key={menunggu.id} proyek={proyek} scope={menunggu} sibuk={sibuk} jalankan={jalankan} />}
@@ -264,7 +273,7 @@ export function HalamanProyek({ id, pengguna, fokus }: { id: number; pengguna: P
           ) : <IsiScopeTampil scope={berlaku} />}
           {pm && !menunggu && <button className="sekunder" onClick={() => setMengubah(!mengubah)}>{mengubah ? 'Batal' : 'Ubah scope'}</button>}
         </section>
-      ) : !menunggu && !proyek.ada_scope_menunggu && <Kosong judul="Belum ada scope">{pm ? 'Unggah file scope .md. AI akan membacanya, lalu Anda memeriksa dan menyetujuinya.' : 'PM belum mengunggah scope proyek ini.'}</Kosong>}
+      ) : !menunggu && !proyek.ada_scope_menunggu && <Kosong judul="Belum ada scope">{pm ? 'Tulis deskripsi scope di atas. AI memilahnya, lalu Anda memeriksa dan menyetujuinya.' : 'PM belum mengisi scope proyek ini.'}</Kosong>}
       {berlaku && <DaftarTemuan key={berlaku.id} proyekId={id} pengguna={pengguna} scope={berlaku} fokusId={Number(/^temuan\/(\d+)$/.exec(fokus)?.[1]) || null}
         membuat={membuatTemuan} setMembuat={setMembuatTemuan} segarkan={laporanBerubah} onBerubah={() => setTemuanBerubah((n) => n + 1)} />}
       {berlaku && <BagianLaporan key={`${berlaku.id}-${temuanBerubah}`} proyekId={id} peran={peran} fokus={fokus === 'laporan' && temuanBerubah === 0} onBerubah={() => setLaporanBerubah((n) => n + 1)} />}

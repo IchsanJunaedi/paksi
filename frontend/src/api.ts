@@ -137,3 +137,10 @@ export async function api<T>(jalur: string, metode = 'GET', data?: unknown): Pro
   }
   return r.status === 204 ? (undefined as T) : r.json()
 }
+
+/** Teks disimpan sebagai versi scope baru, lalu dipilah AI. Hasilnya menunggu persetujuan PM. */
+export function kirimScope(proyekId: number, teks: string) {
+  const data = new FormData()
+  data.append('file', new File([teks], 'scope.md', { type: 'text/markdown' }))
+  return api<{ ai_pesan: string | null; proyek: DetailProyek }>(`/proyek/${proyekId}/scope`, 'POST', data)
+}

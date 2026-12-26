@@ -5,7 +5,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StringConstraints
 
-from app.agen_scope import IsiScope, Method, simpan_isi
+from app.agen_scope import Method
 from app.db import catat_audit
 from app.keamanan import Koneksi, Pengguna, wajib_peran
 from app.kuota import hari_ini
@@ -24,7 +24,6 @@ class ProyekBaru(BaseModel):
     nama: Nama
     method: Method
     deadline: date
-    scope: IsiScope | None = None  # diisi langsung oleh PM, jadi langsung berlaku
 
 
 class Anggota(BaseModel):
@@ -118,13 +117,6 @@ def buat_proyek(data: ProyekBaru, conn: Koneksi, pm: PM):
         (data.klien_id, data.nama, data.method, data.deadline),
     ).fetchone()
     catat_audit(conn, f"pengguna:{pm['id']}", "buat_proyek", f"proyek:{proyek['id']}")
-    if data.scope:
-        from app.scope import Persetujuan, setujui_scope, versi_baru  # scope.py mengimpor modul ini
-
-        scope_id = versi_baru(conn, proyek["id"], "Diisi langsung oleh PM saat membuat proyek.")
-        # Metode dan deadline cukup dari isian proyek supaya tidak ada dua nilai yang berbeda.
-        simpan_isi(conn, scope_id, data.scope.model_copy(update={"method": None, "deadline": None}))
-        setujui_scope(scope_id, Persetujuan(), conn, pm)
     return ambil_proyek(conn, proyek["id"], pm)
 
 

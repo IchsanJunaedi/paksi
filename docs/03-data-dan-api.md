@@ -21,8 +21,8 @@
 ## Endpoint
 - POST /api/login ; POST /api/logout ; GET /api/saya (pengguna yang sedang login)
 - GET, POST /api/klien
-- GET, POST /api/proyek (POST boleh membawa scope, yang langsung berlaku) ; GET /api/proyek/{id} ; POST /api/proyek/{id}/anggota
-- POST /api/proyek/{id}/scope (upload .md) ; PUT /api/scope/{id} ; POST /api/scope/{id}/setujui
+- GET, POST /api/proyek ; GET /api/proyek/{id} ; POST /api/proyek/{id}/anggota
+- POST /api/proyek/{id}/scope (teks scope sebagai file .md) ; PUT /api/scope/{id} ; POST /api/scope/{id}/setujui
 - GET, POST /api/proyek/{id}/temuan ; PUT /api/temuan/{id} ; POST /api/temuan/{id}/kirim
 - POST /api/cvss (hitung skor dan severity dari vektor)
 - POST /api/temuan/{id}/evidence ; GET /api/evidence/{id} (wajib cek akses)

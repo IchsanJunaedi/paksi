@@ -1,8 +1,8 @@
 # Alur dan aturan
 
 ## Alur utama
-1. PM membuat klien dan proyek, dan bisa langsung mengisi scope di formulir yang sama. Kalau diisi, langkah 2 dan persetujuan scope dilewati.
-2. Kalau scope belum diisi, PM upload scope .md. AI mengekstrak target, larangan, method, jadwal. Yang tidak ada ditandai kosong dan ditanyakan.
+1. PM membuat klien dan proyek, dan bisa langsung menulis deskripsi scope di formulir yang sama.
+2. Deskripsi scope ditulis bebas atau dimuat dari file .md, juga bisa menyusul di halaman proyek. AI mengekstrak target, larangan, method, jadwal. Yang tidak ada ditandai kosong dan ditanyakan.
 3. PM memperbaiki bila perlu, lalu menyetujui scope. PM assign tim.
 4. Red Team input temuan dan evidence, lalu mengirim.
 5. AI memeriksa. Lolos: diterima. Kurang: Red Team diminta melengkapi dengan alasan. Semua temuan yang dikirim langsung masuk antrean TW.
@@ -17,7 +17,8 @@
 
 ## Aturan yang dipaksa oleh KODE (bukan oleh AI)
 - Temuan hanya bisa dibuat setelah scope disetujui.
-- Scope yang diisi PM saat membuat proyek langsung berlaku sebagai versi 1, minimal satu target in-scope. Persetujuannya tetap tercatat atas nama PM itu.
+- Hasil pilahan AI baru berlaku setelah diperiksa dan disetujui PM, minimal satu target in-scope.
+- Nilai dari AI harus tertulis di teks scope. Root dan endpoint boleh digabung menjadi satu URL kalau keduanya tertulis. Target yang tertulis sebagai URL tidak boleh dicatat sebagai domain saja, karena itu melonggarkan scope.
 - Kalau CVSS diisi, severity temuan dihitung kode dari vektor CVSS 4.0 (skor 0 menjadi Info). Kalau tidak, Red Team memilih severity sendiri.
 - Target temuan harus cocok dengan daftar target in-scope. Daftar larangan selalu menang.
 - Pencocokan in-scope ketat: subdomain hanya ikut kalau ditulis `*.domain`, dan skema (http/https), port, serta path harus sesuai dengan URL di scope. Pencocokan larangan longgar: larangan domain juga berlaku untuk semua subdomainnya.

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, type ItemScope, type Klien, type Method, type Peran, type Proyek, type RingkasProyek } from './api'
+import { api, kirimScope, type Klien, type Method, type Peran, type Proyek, type RingkasProyek } from './api'
 import { AntreanTemuan } from './Antrean'
-import { EditorItem } from './ItemScope'
+import { KotakScope } from './KotakScope'
 import { GagalMuat, Ikon, Kosong, Lambang, Memuat, StatusProyek } from './komponen'
 import { NAMA_METHOD, pesanGalat, tanggal } from './umum'
 
@@ -14,10 +14,9 @@ function FormProyek({ onBatal }: { onBatal: () => void }) {
   const [nama, setNama] = useState('')
   const [method, setMethod] = useState<Method>('grey_box')
   const [deadline, setDeadline] = useState('')
-  const [isiScope, setIsiScope] = useState(true)
-  const [mulai, setMulai] = useState('')
-  const [selesai, setSelesai] = useState('')
-  const [items, setItems] = useState<ItemScope[]>([{ jenis: 'in_scope', tipe: 'url', nilai: '' }])
+  const [scope, setScope] = useState('')
+  // Terisi kalau proyek sudah dibuat tetapi scope-nya gagal terkirim, supaya percobaan ulang tidak membuat proyek ganda.
+  const [dibuat, setDibuat] = useState<number>()
   const [galat, setGalat] = useState('')
   const [memuat, setMemuat] = useState(false)
 
@@ -29,21 +28,22 @@ function FormProyek({ onBatal }: { onBatal: () => void }) {
     e.preventDefault()
     setGalat('')
     setMemuat(true)
+    let proyekId = dibuat
     try {
       let id = Number(klienId)
-      if (klienId === KLIEN_BARU) {
+      if (!proyekId && klienId === KLIEN_BARU) {
         const baru = await api<Klien>('/klien', 'POST', { nama: namaKlien })
         // Kalau pembuatan proyek gagal, percobaan berikutnya memakai klien yang sudah dibuat ini.
         setKlien((k) => [...k, baru])
         setKlienId(String(baru.id))
         id = baru.id
       }
-      const proyek = await api<Proyek>('/proyek', 'POST', { klien_id: id, nama, method, deadline,
-        scope: isiScope ? { items, periode_mulai: mulai || null, periode_selesai: selesai || null } : null,
-      })
-      location.hash = `proyek/${proyek.id}`
+      if (!proyekId) proyekId = (await api<Proyek>('/proyek', 'POST', { klien_id: id, nama, method, deadline })).id
+      if (scope.trim()) await kirimScope(proyekId, scope)
+      location.hash = `proyek/${proyekId}`
     } catch (err) {
-      setGalat(pesanGalat(err))
+      setDibuat(proyekId)
+      setGalat(proyekId ? `Proyek sudah dibuat, tetapi scope belum terkirim. ${pesanGalat(err)}` : pesanGalat(err))
       setMemuat(false)
     }
   }
@@ -70,25 +70,12 @@ function FormProyek({ onBatal }: { onBatal: () => void }) {
           </select>
         </label>
         <label>Deadline laporan<input type="date" required value={deadline} onChange={(e) => setDeadline(e.target.value)} /></label>
-        <div className="penuh">
-          <h3>Scope</h3>
-          <label className="radio"><input type="radio" name="cara-scope" checked={isiScope} onChange={() => setIsiScope(true)} /> Isi sekarang</label>
-          <label className="radio"><input type="radio" name="cara-scope" checked={!isiScope} onChange={() => setIsiScope(false)} /> Unggah file .md setelah proyek dibuat, lalu dibaca AI</label>
-        </div>
-        {isiScope && (
-          <>
-            <label>Periode mulai<input type="date" value={mulai} onChange={(e) => setMulai(e.target.value)} /></label>
-            <label>Periode selesai<input type="date" value={selesai} onChange={(e) => setSelesai(e.target.value)} /></label>
-            <div className="penuh">
-              <EditorItem items={items} onUbah={setItems} />
-              <p className="keterangan">Scope ini langsung berlaku setelah proyek dibuat. Perubahan berikutnya menjadi versi baru.</p>
-            </div>
-          </>
-        )}
+        <div className="penuh"><KotakScope teks={scope} disabled={memuat} onUbah={setScope} /></div>
+        {memuat && scope.trim() && <div className="penuh"><Memuat teks="AI sedang memilah scope. Biasanya kurang dari satu menit…" /></div>}
         {galat && <p className="galat" role="alert">{galat}</p>}
         <div className="aksi">
           <button type="button" className="sekunder" onClick={onBatal}>Batal</button>
-          <button disabled={memuat}>{memuat ? 'Menyimpan…' : 'Buat proyek'}</button>
+          <button disabled={memuat}>{memuat ? 'Menyimpan…' : dibuat ? 'Kirim ulang scope' : 'Buat proyek'}</button>
         </div>
       </form>
     </section>

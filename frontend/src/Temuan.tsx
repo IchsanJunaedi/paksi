@@ -242,7 +242,7 @@ function KartuTemuan({ temuan: t, peran, scope, buka, onUbah }: {
         <>
           <dl className="isi">
             <dt>Target</dt><dd>{t.target}</dd>
-            <dt>Severity</dt><dd>{t.severity ? NAMA_SEVERITY[t.severity] : 'Belum dipilih'}{t.cvss_skor !== null && `, CVSS 4.0: ${t.cvss_skor.toFixed(1)} (${t.cvss_vektor})`}</dd>
+            <dt>Severity</dt><dd>{t.severity ? NAMA_SEVERITY[t.severity] : 'Belum dipilih'}{t.cvss_skor != null && `, CVSS 4.0: ${t.cvss_skor.toFixed(1)} (${t.cvss_vektor})`}</dd>
             <dt>Deskripsi</dt><dd>{t.deskripsi || 'Kosong'}</dd>
             <dt>Langkah reproduksi</dt><dd>{t.langkah || 'Kosong'}</dd>
             <dt>Impact</dt><dd>{t.dampak || 'Kosong'}</dd>
