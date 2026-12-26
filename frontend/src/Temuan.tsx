@@ -189,14 +189,16 @@ function KartuTemuan({ temuan: t, peran, scope, onUbah }: { temuan: Temuan; pera
   )
 }
 
-export function DaftarTemuan({ proyekId, peran, scope }: { proyekId: number; peran: Peran; scope: Scope }) {
+export function DaftarTemuan({ proyekId, peran, scope, segarkan, onBerubah }: {
+  proyekId: number; peran: Peran; scope: Scope; segarkan: number; onBerubah: () => void
+}) {
   const [daftar, setDaftar] = useState<Temuan[]>()
   const [galat, setGalat] = useState<unknown>()
   const [membuat, setMembuat] = useState(false)
 
   useEffect(() => {
     api<Temuan[]>(`/proyek/${proyekId}/temuan`).then(setDaftar, setGalat)
-  }, [proyekId])
+  }, [proyekId, segarkan])
 
   return (
     <section className="kartu">
@@ -204,7 +206,7 @@ export function DaftarTemuan({ proyekId, peran, scope }: { proyekId: number; per
       <Galat e={galat} />
       {daftar?.length === 0 && <p>Belum ada temuan.</p>}
       {daftar?.map((t) => (
-        <KartuTemuan key={t.id} temuan={t} peran={peran} scope={scope} onUbah={(baru) => setDaftar((d) => d?.map((x) => (x.id === baru.id ? baru : x)))} />
+        <KartuTemuan key={t.id} temuan={t} peran={peran} scope={scope} onUbah={(baru) => { setDaftar((d) => d?.map((x) => (x.id === baru.id ? baru : x))); onBerubah() }} />
       ))}
       {peran === 'redteam' && daftar && (membuat ? (
         <FormTemuan

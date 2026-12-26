@@ -64,3 +64,17 @@ textarea { font: inherit; width: 100%; padding: 0.6rem; border: 1px solid #8b95a
 .isi dt { font-size: 0.85rem; color: #55606e; }
 .isi dd { margin: 0 0 0.5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .terima, .temuan .aksi { margin-top: 1rem; }
+.generate { margin-bottom: 1rem; }
+.generate p { margin: 0.5rem 0 0; font-size: 0.9rem; color: #55606e; }
+.kepala-laporan { font-weight: 600; }
+.laporan { padding: 1rem; border: 1px solid #d5dae1; border-radius: 6px; overflow-wrap: anywhere; }
+.laporan h3 { margin: 1.25rem 0 0.5rem; padding-bottom: 0.25rem; border-bottom: 1px solid #8b95a3; }
+.laporan h3:first-child { margin-top: 0; }
+.laporan h4 { margin: 1rem 0 0.25rem; }
+.laporan p { margin: 0.25rem 0; white-space: pre-wrap; }
+.laporan .butir { padding-left: 1rem; }
+.laporan img { display: block; max-width: 100%; max-height: 24rem; margin: 0.5rem 0; border: 1px solid #d5dae1; }
+.laporan .gulir { margin: 0.75rem 0; }
+.editor { font: 0.9rem/1.5 ui-monospace, monospace; }
+.kartu > .aksi, .kartu > form { margin-top: 1rem; }
+.laporan th, .laporan td { overflow-wrap: break-word; }

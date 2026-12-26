@@ -1,0 +1,151 @@
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { api, type Laporan, type Peran } from './api'
+import { pesanGalat } from './umum'
+
+const STATUS: Record<Laporan['status'], string> = { draf: 'Draf', diajukan: 'Menunggu PM', dikembalikan: 'Dikembalikan', disetujui: 'Disetujui' }
+
+const polos = (t: string) => t.replace(/\\([\\*#|!])/g, '$1')
+const tebal = (t: string): ReactNode =>
+  t.split(/(?<!\\)\*\*/).map((p, n) => (n % 2 ? <strong key={n}>{polos(p)}</strong> : <Fragment key={n}>{polos(p)}</Fragment>))
+const sel = (b: string) => b.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((s) => s.trim())
+
+/** Bentuk Markdown yang dikenal sama dengan backend/app/pdf.py. */
+function Pratinjau({ isi }: { isi: string }) {
+  const baris = isi.split('\n')
+  const hasil: ReactNode[] = []
+  for (let i = 0; i < baris.length; i++) {
+    const b = baris[i]
+    const gambar = /^!\[(.*)\]\(evidence:(\d+)\)$/.exec(b.trim())
+    if (b.startsWith('|')) {
+      const mulai = i
+      const tabel: string[][] = []
+      for (; i < baris.length && baris[i].startsWith('|'); i++) tabel.push(sel(baris[i]))
+      i--
+      const [kepala, ...badan] = tabel.filter((r) => !r.every((s) => /^:?-+:?$/.test(s)))
+      if (!kepala) continue
+      hasil.push(
+        <div className="gulir" key={mulai}>
+          <table>
+            <thead><tr>{kepala.map((s, n) => <th key={n}>{tebal(s)}</th>)}</tr></thead>
+            <tbody>{badan.map((r, m) => <tr key={m}>{r.map((s, n) => <td key={n}>{tebal(s)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>,
+      )
+    } else if (b.startsWith('### ')) hasil.push(<h4 key={i}>{polos(b.slice(4))}</h4>)
+    else if (/^##? /.test(b)) hasil.push(<h3 key={i}>{polos(b.replace(/^#+ /, ''))}</h3>)
+    else if (gambar) hasil.push(<img key={i} src={`/api/evidence/${gambar[2]}`} alt={polos(gambar[1])} />)
+    else if (b.startsWith('- ')) hasil.push(<p className="butir" key={i}>• {tebal(b.slice(2))}</p>)
+    else if (/^\d+\. /.test(b)) hasil.push(<p className="butir" key={i}>{tebal(b)}</p>)
+    else if (b.trim()) hasil.push(<p key={i}>{tebal(b)}</p>)
+  }
+  return <div className="laporan">{hasil}</div>
+}
+
+export function BagianLaporan({ proyekId, peran, onBerubah }: { proyekId: number; peran: Peran; onBerubah: () => void }) {
+  const [daftar, setDaftar] = useState<Laporan[]>()
+  const [galat, setGalat] = useState('')
+  const [info, setInfo] = useState('')
+  const [sibuk, setSibuk] = useState('')
+  const [tanpaAi, setTanpaAi] = useState(false)
+  const [suntingan, setSuntingan] = useState<string | null>(null)
+  const [alasan, setAlasan] = useState('')
+
+  const muat = () => api<Laporan[]>(`/proyek/${proyekId}/laporan`).then(setDaftar, (e) => setGalat(pesanGalat(e)))
+  useEffect(() => {
+    api<Laporan[]>(`/proyek/${proyekId}/laporan`).then(setDaftar, (e) => setGalat(pesanGalat(e)))
+  }, [proyekId])
+
+  async function jalankan(label: string, aksi: () => Promise<Laporan[]>, sukses = '') {
+    setGalat('')
+    setInfo('')
+    setSibuk(label)
+    try {
+      setDaftar(await aksi())
+      if (sukses) setInfo(sukses)
+      onBerubah()
+      return true
+    } catch (e) {
+      setGalat(pesanGalat(e))
+      await muat() // tampilkan masalah terbaru, misalnya temuan yang baru saja berubah
+      return false
+    } finally {
+      setSibuk('')
+    }
+  }
+
+  const generate = () => jalankan(tanpaAi ? 'Menyusun laporan…' : 'AI sedang menyusun laporan…', async () => {
+    const r = await api<{ ai_berhasil: boolean; temuan_dikembalikan: number | null; laporan: Laporan[] }>(
+      `/proyek/${proyekId}/laporan/generate`, 'POST', { jenis: 'pretest', pakai_ai: !tanpaAi })
+    setSuntingan(null)
+    setInfo(r.temuan_dikembalikan ? `AI mengembalikan temuan #${r.temuan_dikembalikan} ke Red Team, jadi laporan belum dibuat. Alasannya ada di temuan itu.`
+      : r.ai_berhasil ? 'Draf siap. Periksa bagian yang ditulis AI: ringkasan, rekomendasi, dan kesimpulan.'
+      : 'Draf dibuat tanpa AI. Isi bagian bertanda [Diisi Technical Writer: …].')
+    return r.laporan
+  })
+
+  const l = daftar?.[0]
+  const tw = peran === 'tw'
+  const bisaEdit = tw && !!l && (l.status === 'draf' || l.status === 'dikembalikan')
+  const ubah = (aksi: string, sukses: string, data?: unknown) => jalankan('Menyimpan…', () => api(`/laporan/${l!.id}/${aksi}`, 'POST', data), sukses)
+
+  return (
+    <section className="kartu">
+      <h2>Laporan</h2>
+      {daftar?.length === 0 && <p>{peran === 'redteam' ? 'Belum ada laporan yang disetujui.' : 'Belum ada laporan.'}</p>}
+      {tw && l?.status !== 'diajukan' && (
+        <div className="generate">
+          <label className="radio"><input type="checkbox" checked={tanpaAi} onChange={(e) => setTanpaAi(e.target.checked)} /> Susun tanpa AI</label>
+          <button disabled={!!sibuk || suntingan !== null} onClick={generate}>{l ? 'Generate versi baru' : 'Generate laporan pretest'}</button>
+          {l && l.status !== 'disetujui' && <p>Versi baru disusun dari temuan terbaru. Editan di versi {l.versi} tidak ikut terbawa.</p>}
+        </div>
+      )}
+      <div aria-live="polite">
+        {galat && <p className="galat" role="alert">{galat}</p>}
+        {sibuk && <p>{sibuk}</p>}
+        {info && <p className="info">{info}</p>}
+      </div>
+      {l && (
+        <>
+          <p className="kepala-laporan">Laporan {l.jenis}, versi {l.versi} <span className={`label ${l.status === 'disetujui' ? 'diterima' : l.status === 'dikembalikan' ? 'perlu_perbaikan' : ''}`}>{STATUS[l.status]}</span></p>
+          {l.alasan_kembali && <p className="peringatan">Dikembalikan PM: {l.alasan_kembali}</p>}
+          {l.masalah.length > 0 && <div className="peringatan"><strong>Belum bisa {l.status === 'diajukan' ? 'disetujui' : 'diajukan'}</strong><ul>{l.masalah.map((m) => <li key={m}>{m}</li>)}</ul></div>}
+          {l.temuan_belum_masuk.length > 0 && <p className="peringatan">Temuan diterima yang belum masuk laporan ini: {l.temuan_belum_masuk.map((i) => `#${i}`).join(', ')}.</p>}
+          {l.status === 'disetujui' && <p><a href={`/api/laporan/${l.id}/pdf`} download>Unduh PDF</a></p>}
+          {suntingan !== null && bisaEdit ? (
+            <form onSubmit={async (e) => {
+              e.preventDefault()
+              if (await jalankan('Menyimpan…', () => api(`/laporan/${l.id}`, 'PUT', { isi_markdown: suntingan }), 'Laporan tersimpan.')) setSuntingan(null)
+            }}>
+              <label>Isi laporan (Markdown)<textarea className="editor" rows={24} required value={suntingan} onChange={(e) => setSuntingan(e.target.value)} /></label>
+              <div className="aksi">
+                <button type="button" className="sekunder" onClick={() => setSuntingan(null)}>Batal</button>
+                <button disabled={!!sibuk}>Simpan laporan</button>
+              </div>
+            </form>
+          ) : <Pratinjau isi={l.isi_markdown} />}
+          {bisaEdit && suntingan === null && (
+            <div className="aksi">
+              <button className="sekunder" onClick={() => setSuntingan(l.isi_markdown)}>Edit laporan</button>
+              <button disabled={!!sibuk || l.masalah.length > 0} onClick={() => ubah('ajukan', 'Laporan diajukan ke PM.')}>Ajukan ke PM</button>
+            </div>
+          )}
+          {peran === 'pm' && l.status === 'diajukan' && (
+            <>
+              <form onSubmit={async (e) => { e.preventDefault(); if (await ubah('kembalikan', 'Laporan dikembalikan ke Technical Writer.', { alasan })) setAlasan('') }}>
+                <label>Alasan laporan dikembalikan<textarea rows={2} required minLength={5} maxLength={2000} value={alasan} onChange={(e) => setAlasan(e.target.value)} /></label>
+                <button className="sekunder" disabled={!!sibuk}>Kembalikan laporan</button>
+              </form>
+              <button className="terima" disabled={!!sibuk || l.masalah.length > 0} onClick={() => ubah('setujui', 'Laporan disetujui.')}>Setujui laporan</button>
+            </>
+          )}
+        </>
+      )}
+      {daftar?.slice(1).some((x) => x.status === 'disetujui') && (
+        <>
+          <h3>Versi lama yang disetujui</h3>
+          <ul>{daftar.slice(1).filter((x) => x.status === 'disetujui').map((x) => <li key={x.id}><a href={`/api/laporan/${x.id}/pdf`} download>Laporan {x.jenis} versi {x.versi} (PDF)</a></li>)}</ul>
+        </>
+      )}
+    </section>
+  )
+}

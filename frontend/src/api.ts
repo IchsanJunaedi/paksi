@@ -60,6 +60,17 @@ export type Temuan = IsiTemuan & {
   komentar: { id: number; penulis: string; isi: string; dibuat_pada: string }[]
 }
 
+export type Laporan = {
+  id: number
+  jenis: 'pretest' | 'retest' | 'final'
+  versi: number
+  status: 'draf' | 'diajukan' | 'dikembalikan' | 'disetujui'
+  isi_markdown: string
+  alasan_kembali: string | null
+  masalah: string[]
+  temuan_belum_masuk: number[]
+}
+
 export class GalatApi extends Error {
   status: number
   penolakan?: PenolakanScope

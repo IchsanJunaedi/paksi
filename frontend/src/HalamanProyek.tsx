@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react'
 import { api, type DetailProyek, type IsiScope, type ItemScope, type Method, type Peran, type Scope } from './api'
+import { BagianLaporan } from './Laporan'
 import { DaftarTemuan } from './Temuan'
 import { NAMA_METHOD, NAMA_PERAN, NAMA_STATUS, pesanGalat, tanggal } from './umum'
 
@@ -175,10 +176,13 @@ export function HalamanProyek({ id, peran }: { id: number; peran: Peran }) {
   const [sibuk, setSibuk] = useState(false)
   const [membaca, setMembaca] = useState(false)
   const [mengubah, setMengubah] = useState(false)
+  // Laporan memengaruhi status proyek dan temuan; temuan memengaruhi laporan.
+  const [laporanBerubah, setLaporanBerubah] = useState(0)
+  const [temuanBerubah, setTemuanBerubah] = useState(0)
 
   useEffect(() => {
     api<DetailProyek>(`/proyek/${id}`).then(setProyek, (e) => setGalat(pesanGalat(e)))
-  }, [id])
+  }, [id, laporanBerubah])
 
   const jalankan: Jalankan = async (aksi, sukses = '') => {
     setGalat('')
@@ -261,7 +265,8 @@ export function HalamanProyek({ id, peran }: { id: number; peran: Peran }) {
           {pm && !menunggu && <button className="sekunder" onClick={() => setMengubah(!mengubah)}>{mengubah ? 'Batal' : 'Ubah scope'}</button>}
         </section>
       ) : !menunggu && !proyek.ada_scope_menunggu && <p>Belum ada scope.</p>}
-      {berlaku && <DaftarTemuan key={berlaku.id} proyekId={id} peran={peran} scope={berlaku} />}
+      {berlaku && <DaftarTemuan key={berlaku.id} proyekId={id} peran={peran} scope={berlaku} segarkan={laporanBerubah} onBerubah={() => setTemuanBerubah((n) => n + 1)} />}
+      {berlaku && <BagianLaporan key={`${berlaku.id}-${temuanBerubah}`} proyekId={id} peran={peran} onBerubah={() => setLaporanBerubah((n) => n + 1)} />}
       <Tim proyek={proyek} sibuk={sibuk} jalankan={jalankan} />
     </>
   )

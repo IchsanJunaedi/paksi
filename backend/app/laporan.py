@@ -1,0 +1,269 @@
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
+
+import psycopg
+from fastapi import APIRouter, HTTPException, Response
+from fpdf.errors import FPDFException
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, StringConstraints
+
+from app import config
+from app.agen_laporan import susun_narasi
+from app.aturan_temuan import kunci_proyek
+from app.db import catat_audit
+from app.keamanan import Koneksi, Pengguna
+from app.pdf import buat_pdf
+from app.proyek import PM, ambil_proyek, ambil_scope
+from app.susun_laporan import PENANDA_KOSONG, SEVERITY, susun_pretest, tanggal
+from app.temuan import TW, Alasan
+
+router = APIRouter(prefix="/api")
+BISA_DIEDIT = ["draf", "dikembalikan"]
+WIB = ZoneInfo("Asia/Jakarta")
+
+
+class Generate(BaseModel):
+    jenis: Literal["pretest", "retest", "final"] = "pretest"
+    pakai_ai: bool = True
+
+
+class IsiLaporan(BaseModel):
+    isi_markdown: Annotated[str, StringConstraints(min_length=1, max_length=500_000)]
+
+
+def _temuan_diterima(conn: psycopg.Connection, proyek_id: int) -> list[dict]:
+    daftar = conn.execute(
+        """SELECT t.id, t.judul, t.target, t.deskripsi, t.langkah, t.dampak, t.severity,
+               coalesce((SELECT jsonb_agg(jsonb_build_object('id', e.id, 'nama_file', e.nama_file,
+                         'keterangan', e.keterangan) ORDER BY e.id)
+                         FROM evidence e WHERE e.temuan_id = t.id), '[]') AS evidence
+           FROM temuan t WHERE t.proyek_id = %s AND t.status = 'diterima' AND NOT t.di_luar_scope ORDER BY t.id""",
+        (proyek_id,),
+    ).fetchall()
+    return sorted(daftar, key=lambda t: SEVERITY.index(t["severity"]))
+
+
+def _salinan(conn: psycopg.Connection, laporan_id: int) -> dict[int, dict]:
+    baris = conn.execute("SELECT temuan_id, isi FROM laporan_temuan WHERE laporan_id = %s", (laporan_id,))
+    return {b["temuan_id"]: b["isi"] for b in baris}
+
+
+def _masalah(conn: psycopg.Connection, laporan: dict) -> list[str]:
+    """Alasan laporan ini belum boleh diajukan atau disetujui."""
+    masalah = []
+    scope = ambil_scope(conn, laporan["proyek_id"], disetujui=True)
+    if scope["id"] != laporan["scope_versi_id"]:
+        masalah.append("Scope sudah berganti versi sejak draf dibuat. Generate ulang laporan.")
+    kini = {t["id"]: t for t in _temuan_diterima(conn, laporan["proyek_id"])}
+    basi = [i for i, isi in _salinan(conn, laporan["id"]).items() if kini.get(i) != isi]
+    if basi:
+        nomor = ", ".join(f"#{i}" for i in sorted(basi))
+        masalah.append(f"Temuan {nomor} berubah atau tidak lagi diterima sejak draf dibuat. Generate ulang laporan.")
+    if PENANDA_KOSONG in laporan["isi_markdown"]:
+        masalah.append(f"Masih ada bagian bertanda {PENANDA_KOSONG} ...] yang belum diisi.")
+    return masalah
+
+
+def _daftar(conn: psycopg.Connection, proyek_id: int, hanya_disetujui: bool = False) -> list[dict]:
+    daftar = conn.execute(
+        """SELECT id, proyek_id, jenis, versi, scope_versi_id, isi_markdown, status, alasan_kembali, disetujui_pada
+           FROM laporan WHERE proyek_id = %s AND (NOT %s OR status = 'disetujui') ORDER BY id DESC""",
+        (proyek_id, hanya_disetujui),
+    ).fetchall()
+    for n, l in enumerate(daftar):
+        l["terbaru"] = n == 0
+        aktif = n == 0 and l["status"] != "disetujui"
+        l["masalah"] = _masalah(conn, l) if aktif else []
+        termuat = set(_salinan(conn, l["id"]))
+        l["temuan_belum_masuk"] = (
+            [t["id"] for t in _temuan_diterima(conn, proyek_id) if t["id"] not in termuat] if aktif else []
+        )
+    return daftar
+
+
+def _ambil_terkunci(conn: psycopg.Connection, laporan_id: int, pengguna: dict, status: list[str]) -> dict:
+    awal = conn.execute("SELECT proyek_id FROM laporan WHERE id = %s", (laporan_id,)).fetchone()
+    if awal is None:
+        raise HTTPException(404, "Laporan tidak ditemukan.")
+    ambil_proyek(conn, awal["proyek_id"], pengguna)
+    kunci_proyek(conn, awal["proyek_id"])
+    terbaru = _daftar(conn, awal["proyek_id"])[0]
+    if terbaru["id"] != laporan_id:
+        raise HTTPException(409, "Ada versi laporan yang lebih baru. Muat ulang halaman.")
+    if terbaru["status"] not in status:
+        raise HTTPException(409, f"Laporan berstatus {terbaru['status']}, jadi aksi ini tidak bisa dilakukan.")
+    return terbaru
+
+
+def _ubah_status_proyek(conn: psycopg.Connection, proyek_id: int, status: str) -> None:
+    conn.execute("UPDATE proyek SET status = %s WHERE id = %s", (status, proyek_id))
+
+
+def _bahan(conn: psycopg.Connection, proyek_id: int, tw: dict) -> tuple[dict, dict, list[dict]]:
+    """Dijalankan dengan proyek terkunci."""
+    proyek = ambil_proyek(conn, proyek_id, tw)
+    scope = ambil_scope(conn, proyek_id, disetujui=True)
+    if scope is None:
+        raise HTTPException(422, "Laporan hanya bisa dibuat setelah scope disetujui.")
+    if conn.execute("SELECT 1 FROM laporan WHERE proyek_id = %s AND status = 'diajukan'", (proyek_id,)).fetchone():
+        raise HTTPException(409, "Laporan sedang diperiksa PM. Tunggu keputusannya dulu.")
+    temuan = _temuan_diterima(conn, proyek_id)
+    if not temuan:
+        raise HTTPException(422, "Belum ada temuan berstatus diterima.")
+    return proyek, scope, temuan
+
+
+@router.get("/proyek/{proyek_id}/laporan")
+def daftar_laporan(proyek_id: int, conn: Koneksi, pengguna: Pengguna):
+    """Red Team hanya melihat laporan yang sudah disetujui."""
+    ambil_proyek(conn, proyek_id, pengguna)
+    return _daftar(conn, proyek_id, hanya_disetujui=pengguna["peran"] == "redteam")
+
+
+@router.post("/proyek/{proyek_id}/laporan/generate", status_code=201)
+def generate_laporan(proyek_id: int, data: Generate, conn: Koneksi, tw: TW):
+    ambil_proyek(conn, proyek_id, tw)
+    if data.jenis != "pretest":
+        raise HTTPException(422, f"Laporan {data.jenis} belum tersedia.")
+    kunci_proyek(conn, proyek_id)
+    proyek, scope, temuan = _bahan(conn, proyek_id, tw)
+    conn.commit()  # lepas kunci selama menunggu AI
+
+    narasi = dikembalikan = None
+    if data.pakai_ai:
+        narasi, dikembalikan = susun_narasi(conn, proyek, scope, temuan)
+    if dikembalikan:
+        return {"ai_berhasil": True, "temuan_dikembalikan": dikembalikan, "laporan": _daftar(conn, proyek_id)}
+
+    kunci_proyek(conn, proyek_id)
+    _, scope_kini, temuan_kini = _bahan(conn, proyek_id, tw)
+    if scope_kini["id"] != scope["id"] or temuan_kini != temuan:
+        raise HTTPException(409, "Temuan atau scope berubah saat laporan disusun. Coba generate lagi.")
+    laporan_id = conn.execute(
+        """INSERT INTO laporan (proyek_id, jenis, versi, scope_versi_id, isi_markdown)
+           SELECT %s, 'pretest', coalesce(max(versi), 0) + 1, %s, %s
+           FROM laporan WHERE proyek_id = %s AND jenis = 'pretest' RETURNING id""",
+        (proyek_id, scope["id"], susun_pretest(proyek, scope, temuan, narasi), proyek_id),
+    ).fetchone()["id"]
+    for t in temuan:
+        conn.execute(
+            "INSERT INTO laporan_temuan (laporan_id, temuan_id, isi) VALUES (%s, %s, %s)", (laporan_id, t["id"], Jsonb(t))
+        )
+    _ubah_status_proyek(conn, proyek_id, "berjalan")
+    catat_audit(
+        conn, f"pengguna:{tw['id']}", "generate_laporan", f"laporan:{laporan_id}",
+        {"pakai_ai": data.pakai_ai, "ai_berhasil": narasi is not None},
+    )
+    return {"ai_berhasil": narasi is not None, "temuan_dikembalikan": None, "laporan": _daftar(conn, proyek_id)}
+
+
+@router.put("/laporan/{laporan_id}")
+def ubah_laporan(laporan_id: int, data: IsiLaporan, conn: Koneksi, tw: TW):
+    laporan = _ambil_terkunci(conn, laporan_id, tw, BISA_DIEDIT)
+    isi = data.isi_markdown.replace("\x00", "")
+    conn.execute("UPDATE laporan SET isi_markdown = %s WHERE id = %s", (isi, laporan_id))
+    catat_audit(conn, f"pengguna:{tw['id']}", "ubah_laporan", f"laporan:{laporan_id}")
+    return _daftar(conn, laporan["proyek_id"])
+
+
+@router.post("/laporan/{laporan_id}/ajukan")
+def ajukan_laporan(laporan_id: int, conn: Koneksi, tw: TW):
+    laporan = _ambil_terkunci(conn, laporan_id, tw, BISA_DIEDIT)
+    if laporan["masalah"]:
+        raise HTTPException(422, " ".join(laporan["masalah"]))
+    conn.execute("UPDATE laporan SET status = 'diajukan', alasan_kembali = NULL WHERE id = %s", (laporan_id,))
+    _ubah_status_proyek(conn, laporan["proyek_id"], "review_laporan")
+    catat_audit(conn, f"pengguna:{tw['id']}", "ajukan_laporan", f"laporan:{laporan_id}")
+    return _daftar(conn, laporan["proyek_id"])
+
+
+@router.post("/laporan/{laporan_id}/kembalikan")
+def kembalikan_laporan(laporan_id: int, data: Alasan, conn: Koneksi, pm: PM):
+    laporan = _ambil_terkunci(conn, laporan_id, pm, ["diajukan"])
+    conn.execute(
+        "UPDATE laporan SET status = 'dikembalikan', alasan_kembali = %s WHERE id = %s", (data.alasan, laporan_id)
+    )
+    _ubah_status_proyek(conn, laporan["proyek_id"], "berjalan")
+    catat_audit(conn, f"pengguna:{pm['id']}", "kembalikan_laporan", f"laporan:{laporan_id}", {"alasan": data.alasan})
+    return _daftar(conn, laporan["proyek_id"])
+
+
+@router.post("/laporan/{laporan_id}/setujui")
+def setujui_laporan(laporan_id: int, conn: Koneksi, pm: PM):
+    laporan = _ambil_terkunci(conn, laporan_id, pm, ["diajukan"])
+    if laporan["masalah"]:
+        raise HTTPException(422, " ".join(laporan["masalah"]))
+    conn.execute(
+        "UPDATE laporan SET status = 'disetujui', disetujui_oleh = %s, disetujui_pada = now() WHERE id = %s",
+        (pm["id"], laporan_id),
+    )
+    _ubah_status_proyek(conn, laporan["proyek_id"], "selesai")
+    catat_audit(conn, f"pengguna:{pm['id']}", "setujui_laporan", f"laporan:{laporan_id}")
+    return _daftar(conn, laporan["proyek_id"])
+
+
+def _kendali(conn: psycopg.Connection, l: dict, temuan_ids: list[int]) -> list[list[str]]:
+    """Nama dan tanggal diambil dari audit sampai saat laporan disetujui."""
+    penguji = conn.execute(
+        """SELECT DISTINCT u.nama FROM temuan t JOIN pengguna u ON u.id = t.dibuat_oleh
+           WHERE t.id = ANY(%s) ORDER BY u.nama""",
+        (temuan_ids,),
+    ).fetchall()
+    diterima = conn.execute(
+        """SELECT max(waktu) AS waktu FROM audit_log WHERE objek = ANY(%s) AND waktu <= %s
+           AND (aksi = 'terima_temuan' OR (aksi = 'tool:terima_temuan' AND (detail->>'berhasil')::boolean))""",
+        ([f"temuan:{i}" for i in temuan_ids], l["disetujui_pada"]),
+    ).fetchone()["waktu"]
+    pengaju = conn.execute(
+        """SELECT u.nama, a.waktu FROM audit_log a JOIN pengguna u ON a.aktor = 'pengguna:' || u.id
+           WHERE a.aksi = 'ajukan_laporan' AND a.objek = %s ORDER BY a.id DESC LIMIT 1""",
+        (f"laporan:{l['id']}",),
+    ).fetchone()
+    wib = lambda t: tanggal(t.astimezone(WIB)) if t else "-"  # noqa: E731
+    return [
+        ["Peran", "Nama", "Tanggal"],
+        ["Penguji (Red Team)", ", ".join(p["nama"] for p in penguji), wib(diterima)],
+        ["Penyusun (Technical Writer)", pengaju["nama"], wib(pengaju["waktu"])],
+        ["Penyetuju (PM)", l["penyetuju"], wib(l["disetujui_pada"])],
+    ]
+
+
+@router.get("/laporan/{laporan_id}/pdf")
+def unduh_pdf(laporan_id: int, conn: Koneksi, pengguna: Pengguna):
+    l = conn.execute(
+        """SELECT l.*, u.nama AS penyetuju FROM laporan l LEFT JOIN pengguna u ON u.id = l.disetujui_oleh
+           WHERE l.id = %s""",
+        (laporan_id,),
+    ).fetchone()
+    if l is None:
+        raise HTTPException(404, "Laporan tidak ditemukan.")
+    proyek = ambil_proyek(conn, l["proyek_id"], pengguna)
+    if l["status"] != "disetujui":
+        raise HTTPException(409, "PDF hanya bisa diunduh setelah laporan disetujui.")
+
+    salinan = _salinan(conn, laporan_id)
+    evidence_ids = [e["id"] for t in salinan.values() for e in t["evidence"]]
+    berkas = {
+        e["id"]: config.FOLDER_UPLOAD / e["path"]
+        for e in conn.execute("SELECT id, path FROM evidence WHERE id = ANY(%s)", (evidence_ids,))
+    }
+    tgl = tanggal(l["disetujui_pada"].astimezone(WIB))
+    kop = [
+        "LAPORAN PENGUJIAN KEAMANAN",
+        proyek["nama"],
+        f"{proyek['klien']}  |  Laporan {l['jenis'].capitalize()}  |  Versi {l['versi']}  |  {tgl}",
+    ]
+    try:
+        isi = buat_pdf(kop, _kendali(conn, l, list(salinan)), l["isi_markdown"], berkas)
+    except FPDFException as e:
+        raise HTTPException(500, "PDF gagal dibuat. Periksa tabel atau baris yang terlalu panjang.") from e
+    catat_audit(conn, f"pengguna:{pengguna['id']}", "unduh_pdf", f"laporan:{laporan_id}")
+    return Response(
+        isi,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="laporan-{l["jenis"]}-proyek{l["proyek_id"]}-v{l["versi"]}.pdf"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )

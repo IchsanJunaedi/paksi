@@ -12,7 +12,7 @@
 | temuan | id, proyek_id, judul, target, deskripsi, langkah, dampak, severity (critical, high, medium, low, info), status, di_luar_scope, dibuat_oleh |
 | evidence | id, temuan_id, path, nama_file, keterangan |
 | komentar | id, temuan_id, pengguna_id, isi, dibuat_pada |
-| laporan | id, proyek_id, jenis (pretest, retest, final), versi (per jenis), laporan_acuan_id, isi_markdown, status, alasan_kembali, disetujui_oleh, disetujui_pada |
+| laporan | id, proyek_id, jenis (pretest, retest, final), versi (per jenis), laporan_acuan_id, scope_versi_id, isi_markdown, status, alasan_kembali, disetujui_oleh, disetujui_pada |
 | laporan_temuan | laporan_id, temuan_id, salinan isi temuan saat draf dibuat |
 | hasil_retest | laporan_id, temuan_id, hasil (diperbaiki, sebagian, belum), catatan |
 | audit_log | id, waktu, aktor (pengguna atau ai), aksi, objek, detail |
@@ -25,7 +25,8 @@
 - GET, POST /api/proyek/{id}/temuan ; PUT /api/temuan/{id} ; POST /api/temuan/{id}/kirim
 - POST /api/temuan/{id}/evidence ; GET /api/evidence/{id} (wajib cek akses)
 - POST /api/temuan/{id}/kembalikan ; POST /api/temuan/{id}/terima (khusus TW, pemeriksaan manual)
-- POST /api/proyek/{id}/laporan/generate ; PUT /api/laporan/{id}
+- GET /api/proyek/{id}/laporan (Red Team hanya menerima yang disetujui)
+- POST /api/proyek/{id}/laporan/generate (jenis, pakai_ai) ; PUT /api/laporan/{id}
 - POST /api/laporan/{id}/ajukan ; POST /api/laporan/{id}/setujui ; POST /api/laporan/{id}/kembalikan
 - GET /api/laporan/{id}/pdf
 - GET /api/audit

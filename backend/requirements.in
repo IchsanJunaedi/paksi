@@ -7,3 +7,5 @@ pytest
 httpx2
 openai
 python-multipart
+fpdf2
+pypdf
