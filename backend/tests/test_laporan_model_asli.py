@@ -4,7 +4,7 @@ import re
 
 import pytest
 from bantuan import login
-from test_laporan import generate, pdf, siap
+from test_laporan import generate, isi_penuh, pdf, siap
 
 pytestmark = pytest.mark.model_asli
 
@@ -37,8 +37,9 @@ def test_susun_laporan(klien_http, conn):
     print("\nLANGKAH:", " > ".join(b["aksi"][5:] + ("" if b["detail"]["berhasil"] else f"(DITOLAK: {b['detail']['hasil']})") for b in log))
     assert r["ai_berhasil"] and r["laporan"], r
     l = r["laporan"][0]
+    l = isi_penuh(c, l)  # kategori OWASP, referensi, dan sejenisnya selalu diisi TW
     isi = l["isi_markdown"]
-    print(re.search(r"(?s)## 1\..*?\n\n(.*?)\n\n", isi)[1], "\n--", "\n".join(re.findall(r"(?s)\*\*Rekomendasi\*\*\n(.*?)\n\n", isi)), "\n--", isi.split("## 7. KESIMPULAN")[1])
+    print(re.search(r"(?s)## 1\..*?\n\n(.*?)\n\n", isi)[1], "\n--", "\n".join(re.findall(r"(?s)##### Rekomendasi\n\n(.*?)\n\n", isi)), "\n--", isi.split("## 4. KESIMPULAN")[1])
     ringkas = re.search(r"(?s)## 1\..*?\n\n(.*?)\n\n", isi)[1]
     assert l["masalah"] == [] and "aman total" not in ringkas.lower()
     assert not re.search(r"(?i)cukup (baik|aman)|secara umum (baik|aman)", isi)

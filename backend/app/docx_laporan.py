@@ -10,7 +10,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
-from app.markdown_laporan import baca_gambar, blok, polos, potong_tebal, ratakan
+from app.markdown_laporan import baca_gambar, blok, gambar_grafik, polos, potong_tebal, ratakan
 from app.susun_laporan import PENANDA_KOSONG
 
 LEBAR_ISI = 210 - 2 * 18
@@ -35,13 +35,14 @@ def _isi(paragraf, teks: str, tebal: bool = False) -> None:
 
 
 def _gaya(d) -> None:
-    for nama, ukuran, sebelum, sesudah in (("Normal", 10, 0, 4), ("Heading 1", 13, 14, 6), ("Heading 2", 11, 10, 4)):
+    for nama, ukuran, sebelum, sesudah in (("Normal", 10, 0, 4), ("Heading 1", 13, 14, 6), ("Heading 2", 11, 10, 4),
+                                          ("Heading 3", 11, 10, 4), ("Heading 4", 10, 8, 3)):  # fmt: skip
         g = d.styles[nama]
         g.element.get_or_add_rPr().get_or_add_rFonts().attrib.clear()  # font tema mengalahkan font yang dipilih
         g.font.name, g.font.size = "Arial", Pt(ukuran)
         g.paragraph_format.space_before, g.paragraph_format.space_after = Pt(sebelum), Pt(sesudah)
         if nama != "Normal":
-            g.font.color.rgb = RGBColor(0, 0, 0)
+            g.font.color.rgb, g.font.bold, g.font.italic = RGBColor(0, 0, 0), True, False
     for bahasa in d.styles.element.iter(qn("w:lang")):
         bahasa.set(qn("w:val"), "id-ID")
 
@@ -51,6 +52,31 @@ def _nomor_halaman(d) -> None:
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.add_run("Halaman ")
     p._p.append(_elemen("w:fldSimple", instr="PAGE"))
+
+
+def _daftar_isi(d, judul: list[tuple[int, str]]) -> None:
+    """Field daftar isi Word yang sudah terisi judulnya. Nomor halaman muncul setelah di-update di Word."""
+    p = d.add_paragraph()
+    p.add_run("DAFTAR ISI").bold = True
+    for n, (tingkat, teks) in enumerate(judul):
+        p = d.add_paragraph()
+        p.paragraph_format.left_indent, p.paragraph_format.space_after = Mm(5 * (tingkat - 1)), Pt(1)
+        if n == 0:
+            for jenis in ("begin", "separate"):
+                p.add_run()._r.append(_elemen("w:fldChar", fldCharType=jenis))
+                if jenis == "begin":
+                    perintah = _elemen("w:instrText")
+                    perintah.text = 'TOC \\o "1-3" \\h \\z \\u'
+                    p.add_run()._r.append(perintah)
+        p.add_run(teks)
+    p.add_run()._r.append(_elemen("w:fldChar", fldCharType="end"))
+    d.add_page_break()
+
+
+def _taruh_gambar(d, data, w: int, h: int) -> None:
+    p = d.add_paragraph()
+    p.paragraph_format.keep_with_next = True  # jangan terpisah dari keterangannya
+    p.add_run().add_picture(data, width=Mm(w * min(LEBAR_ISI / w, 110 / h, 0.3)))
 
 
 def _tabel(d, tabel: list[list[str]]) -> None:
@@ -73,8 +99,10 @@ def _tabel(d, tabel: list[list[str]]) -> None:
     d.add_paragraph().paragraph_format.space_after = Pt(2)
 
 
-def buat_docx(kop: list[str], kendali: list[list[str]], markdown: str, berkas_evidence: dict[int, Path]) -> bytes:
-    """kendali kosong selama laporan belum disetujui. berkas_evidence sama artinya dengan di buat_pdf."""
+def buat_docx(
+    kop: list[str], depan: list[tuple[str, list[list[str]]]], markdown: str, berkas_evidence: dict[int, Path]
+) -> bytes:
+    """Argumennya sama dengan buat_pdf."""
     d = Document()
     d.core_properties.title, d.core_properties.author, d.core_properties.comments = " - ".join(kop[:2]), "PAKSI", ""
     s = d.sections[0]
@@ -87,24 +115,28 @@ def buat_docx(kop: list[str], kendali: list[list[str]], markdown: str, berkas_ev
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         r = p.add_run(polos(baris))
         r.font.size, r.bold = Pt(11 if n else 17), n == 0
-    if kendali:
-        d.add_heading("KENDALI DOKUMEN", 1)
-        _tabel(d, kendali)
+    isi_laporan = list(blok(markdown))
+    _daftar_isi(d, [(1, judul) for judul, _ in depan] + [
+        (max(b[1] - 1, 1), polos(b[2])) for b in isi_laporan if b[0] == "judul" and b[1] <= 4
+    ])  # fmt: skip
+    for judul, isi in depan:
+        d.add_heading(judul, 1)
+        _tabel(d, isi)
+    d.add_page_break()
 
-    for jenis, *isi in blok(markdown):
+    for jenis, *isi in isi_laporan:
         if jenis == "tabel":
             _tabel(d, isi[0])
-        elif jenis in ("judul", "subjudul"):
-            d.add_heading(polos(isi[0]), 1 if jenis == "judul" else 2)
+        elif jenis == "judul":
+            d.add_heading(polos(isi[1]), max(isi[0] - 1, 1))
+        elif jenis == "grafik":
+            _taruh_gambar(d, *gambar_grafik(isi[0]))
         elif jenis == "gambar":
             gambar = baca_gambar(berkas_evidence.get(isi[0]))
             if gambar is None:
                 d.add_paragraph(f"[Gambar {isi[1]} tidak bisa ditampilkan]")
                 continue
-            data, w, h = gambar
-            p = d.add_paragraph()
-            p.paragraph_format.keep_with_next = True  # jangan terpisah dari keterangannya
-            p.add_run().add_picture(data, width=Mm(w * min(LEBAR_ISI / w, 110 / h, 0.3)))
+            _taruh_gambar(d, *gambar)
         elif jenis != "jeda":
             p = d.add_paragraph(style="List Bullet" if jenis == "butir" else None)
             if jenis == "langkah":

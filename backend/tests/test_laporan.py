@@ -71,8 +71,10 @@ def test_alur_penuh_dengan_ai(klien_http, monkeypatch):
     r = generate(c, proyek_id)
     assert r.status_code == 201 and r.json()["ai_berhasil"]
     l = r.json()["laporan"][0]
-    assert (l["versi"], l["status"], l["masalah"]) == (1, "draf", [])
-    assert f"5.1 {TEMUAN['judul']}" in l["isi_markdown"] and "5.2 Sesi tidak berakhir" in l["isi_markdown"]  # urut severity
+    assert (l["versi"], l["status"]) == (1, "draf") and "belum diisi" in l["masalah"][0]
+    l = isi_penuh(c, l)
+    assert l["masalah"] == []
+    assert f"2.1.1 {TEMUAN['judul']}" in l["isi_markdown"] and "2.1.2 Sesi tidak berakhir" in l["isi_markdown"]  # urut severity
     assert c.get(f"/api/laporan/{l['id']}/pdf").status_code == 409
 
     assert c.post(f"/api/laporan/{l['id']}/ajukan").json()[0]["status"] == "diajukan"
@@ -99,7 +101,7 @@ def test_alur_penuh_dengan_ai(klien_http, monkeypatch):
                      "Demo Technical Writer", "Demo PM", "sangat segera", "https://payment.contoh.test", "7 hari",
                      "<script>alert(1)</script>", "Gambar 1.1. Alert muncul", f"encoding nomor {high}", "KESIMPULAN"):
         assert potongan in teks, potongan
-    assert sum(len(h.images) for h in baca.pages) == 2
+    assert sum(len(h.images) for h in baca.pages) == 3  # dua evidence dan grafik
 
     # Versi yang disetujui terkunci; perbaikan menjadi versi baru dan proyek berjalan lagi.
     login(c, "tw")
@@ -142,20 +144,57 @@ def test_hak_akses(klien_http):
     assert c.get(f"/api/proyek/{proyek_id}/laporan").status_code == 404
 
 
-def test_hanya_temuan_diterima(klien_http):
+def test_tw_langsung_memakai_temuan_yang_dikirim(klien_http):
+    """AI mati, jadi temuan masih 'dikirim': draf dan DOCX sudah bisa dibuat, tetapi PM belum."""
     c = klien_http
     proyek_id = proyek_berjalan(c)
-    t = buat_temuan(c, proyek_id, judul="Belum diperiksa")["id"]
-    c.post(f"/api/temuan/{t}/kirim")
+    t = buat_temuan(c, proyek_id, judul="Baru dikirim")["id"]
+    buat_temuan(c, proyek_id, judul="Masih draf")
     login(c, "tw")
     assert generate(c, proyek_id).status_code == 422
     login(c, "redteam")
-    lain = buat_temuan(c, proyek_id, judul="Sudah diterima")["id"]
-    c.post(f"/api/temuan/{lain}/kirim")
+    c.post(f"/api/temuan/{t}/kirim")
     login(c, "tw")
-    c.post(f"/api/temuan/{lain}/terima")
-    isi = generate(c, proyek_id).json()["laporan"][0]["isi_markdown"]
-    assert "Sudah diterima" in isi and "Belum diperiksa" not in isi
+    l = isi_penuh(c, generate(c, proyek_id).json()["laporan"][0])
+    assert "Baru dikirim" in l["isi_markdown"] and "Masih draf" not in l["isi_markdown"]
+    assert c.get(f"/api/laporan/{l['id']}/docx").status_code == 200
+    r = c.post(f"/api/laporan/{l['id']}/ajukan")
+    assert r.status_code == 422 and f"#{t} belum diterima" in r.json()["detail"]
+    assert c.post(f"/api/temuan/{t}/terima").status_code == 200
+    assert c.post(f"/api/laporan/{l['id']}/ajukan").status_code == 200  # tidak perlu menyusun ulang
+
+
+def test_temuan_yang_diminta_ai_dilengkapi_tetap_bisa_dipakai_tw(klien_http, monkeypatch):
+    c = klien_http
+    proyek_id = proyek_berjalan(c)
+    kurang = {"judul": "Kurang lengkap", "severity": None, "langkah": ""}
+    t = buat_temuan(c, proyek_id, evidence=False, **kurang)["id"]
+    pasang_llm(monkeypatch, [("minta_perbaikan", {"alasan": "Belum ada evidence."})])
+    assert c.post(f"/api/temuan/{t}/kirim").json()["temuan"]["status"] == "perlu_perbaikan"
+
+    # Diubah Red Team tetapi belum dikirim lagi: isinya belum boleh dipakai.
+    c.put(f"/api/temuan/{t}", json={**TEMUAN, **kurang, "dampak": "Baru ditulis"})
+    login(c, "tw")
+    assert generate(c, proyek_id, pakai_ai=False).status_code == 422
+    login(c, "redteam")
+    pasang_llm(monkeypatch, [("minta_perbaikan", {"alasan": "Belum ada evidence."})])
+    c.post(f"/api/temuan/{t}/kirim")
+
+    # Agen laporan tidak bisa menahan draf dengan mengembalikan temuan yang belum diterima.
+    login(c, "tw")
+    pasang_llm(monkeypatch, [("minta_perbaikan", {"temuan_id": t, "alasan": "Tidak lengkap."})], [("simpan_draf_laporan", narasi([t]))])
+    r = generate(c, proyek_id).json()
+    assert r["ai_berhasil"] and r["temuan_dikembalikan"] is None
+    isi = r["laporan"][0]["isi_markdown"]
+    for ada in ("Belum ditentukan", "Belum diisi Red Team.", "Belum ada evidence dari Red Team."):
+        assert ada in isi, ada
+    assert c.get(f"/api/laporan/{r['laporan'][0]['id']}/docx").status_code == 200
+    assert c.post(f"/api/temuan/{t}/terima").status_code == 422  # aturan evidence tetap berlaku
+
+    # Dikembalikan TW: keluar dari draf sampai dikirim ulang.
+    assert c.post(f"/api/temuan/{t}/kembalikan", json={"alasan": "Lampirkan evidence."}).status_code == 200
+    assert c.post(f"/api/temuan/{t}/kembalikan", json={"alasan": "Dua kali."}).status_code == 422
+    assert generate(c, proyek_id).status_code == 422
 
 
 @pytest.mark.parametrize("cara", ["ubah", "evidence", "kembalikan", "scope"])
@@ -224,7 +263,7 @@ def test_isi_temuan_tidak_bisa_merusak_susunan(klien_http):
     jahat = f"## 9. BAGIAN PALSU\n| a | b |\n![x](evidence:{id_lain})\n**tebal** C:\\temp\\* ' OR 1=1-- __x__ ✓"
     proyek_id, _ = siap(c, {"judul": "XSS | **q** pada\\", "deskripsi": jahat, "target": "https://shop.contoh.test/" + "a" * 270})
     l = generate(c, proyek_id).json()["laporan"][0]
-    assert re.findall(r"(?m)^## .*", l["isi_markdown"])[-1] == "## 7. KESIMPULAN"
+    assert re.findall(r"(?m)^## .*", l["isi_markdown"])[-1] == "## 4. KESIMPULAN"
     assert not re.search(r"(?m)^## 9", l["isi_markdown"])
     # TW menulis langsung rujukan ke evidence proyek lain: tidak dibuka.
     l = isi_penuh(c, {**l, "isi_markdown": l["isi_markdown"] + f"\n![curian](evidence:{id_lain})"})
@@ -235,4 +274,4 @@ def test_isi_temuan_tidak_bisa_merusak_susunan(klien_http):
     for potongan in ("## 9. BAGIAN PALSU", "| a | b |", "**tebal** C:\\temp\\* ' OR 1=1-- __x__", "XSS | **q** pada\\"):
         assert potongan in teks, potongan
     assert "Gambar curian tidak bisa ditampilkan" in teks
-    assert sum(len(h.images) for h in baca.pages) == 1
+    assert sum(len(h.images) for h in baca.pages) == 2  # satu evidence dan grafik

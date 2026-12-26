@@ -30,7 +30,16 @@ def test_docx_draf_berisi_data_redteam_dan_menandai_bagian_tw(klien_http, conn):
     isi = teks(d)
     for ada in ("XSS | di **ulasan**", "1. Buka <b>.", "DRAF, belum disetujui PM", "Gambar 1.1. Alert muncul"):
         assert ada in isi, ada
-    assert "KENDALI DOKUMEN" not in isi and len(d.inline_shapes) == 1
+    assert len(d.inline_shapes) == 2  # grafik severity dan satu evidence
+    judul = [p.text for p in d.paragraphs if p.style.name.startswith("Heading")]
+    assert judul == [
+        "DETAIL DOKUMEN", "OTORITAS DOKUMEN", "VERSI DOKUMEN", "TIM PENGUJI", "1. RINGKASAN EKSEKUTIF",
+        "1.1 Ruang Lingkup Pekerjaan", "1.2 Lokasi dan Jadwal Pekerjaan", "1.3 Penilaian Tingkat Risiko",
+        "1.4 Standar dan Acuan", "1.5 Ringkasan Temuan", "2. DETAIL TEKNIS TEMUAN", "2.1 Detail Temuan",
+        "2.1.1 XSS | di **ulasan**", "Deskripsi", "Endpoint Terdampak", "Narasi Pengujian", "Dampak", "Rekomendasi",
+        "Referensi", "Verifikasi", "3. REKOMENDASI", "4. KESIMPULAN",
+    ]  # fmt: skip
+    assert [p.text for p in d.paragraphs][3] == "DAFTAR ISI" and isi.count("4. KESIMPULAN") == 2
     # Semua penanda kosong distabilo, dan hanya itu yang distabilo.
     kuning = [x.text for x in semua_run(d) if x.font.highlight_color == WD_COLOR_INDEX.YELLOW]
     assert len(kuning) == l["isi_markdown"].count("[Diisi Technical Writer:") > 0
@@ -50,7 +59,7 @@ def test_docx_disetujui_memuat_isi_yang_sama_dengan_pdf(klien_http):
     r, d = unduh(c, l["id"])
     assert "draf" not in r.headers["content-disposition"]
     isi = teks(d)
-    assert "KENDALI DOKUMEN" in isi and "Diisi manual oleh TW." in isi and "belum disetujui" not in isi
+    assert "OTORITAS DOKUMEN" in isi and "Diisi manual oleh TW." in isi and "belum disetujui" not in isi
     kurang = {k for k in isi.replace("•", "").split() if k not in isi_pdf and len(k) < 20}
     assert kurang <= {"Halaman"}, kurang
 
@@ -67,7 +76,7 @@ def test_docx_tidak_membuka_evidence_proyek_lain(klien_http):
     assert len(d.inline_shapes) == 0 and "[Gambar curian tidak bisa ditampilkan]" in teks(d)
 
 
-def test_temuan_diterima_setelah_draf_muncul_di_antrean_tw(klien_http):
+def test_temuan_yang_dikirim_setelah_draf_muncul_di_antrean_tw(klien_http):
     c = klien_http
     proyek_id, _ = siap(c)
     hitung = lambda: next(p["temuan_belum_dilaporkan"] for p in c.get("/api/proyek").json() if p["id"] == proyek_id)  # noqa: E731
@@ -79,5 +88,4 @@ def test_temuan_diterima_setelah_draf_muncul_di_antrean_tw(klien_http):
     tambah_evidence(c, t, "bukti.png", png(), "Bukti susulan")
     c.post(f"/api/temuan/{t}/kirim")
     login(c, "tw")
-    assert c.post(f"/api/temuan/{t}/terima").status_code == 200
-    assert hitung() == 1
+    assert hitung() == 1  # tanpa menunggu diterima

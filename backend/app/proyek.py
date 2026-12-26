@@ -5,7 +5,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StringConstraints
 
-from app.agen_scope import Method
+from app.agen_scope import IsiScope, Method, simpan_isi
 from app.db import catat_audit
 from app.keamanan import Koneksi, Pengguna, wajib_peran
 from app.kuota import hari_ini
@@ -24,6 +24,7 @@ class ProyekBaru(BaseModel):
     nama: Nama
     method: Method
     deadline: date
+    scope: IsiScope | None = None  # diisi langsung oleh PM, jadi langsung berlaku
 
 
 class Anggota(BaseModel):
@@ -80,7 +81,8 @@ def daftar_proyek(conn: Koneksi, pengguna: Pengguna):
         """SELECT p.id, p.nama, p.method, p.deadline, p.status, k.nama AS klien, p.deadline - %s AS sisa_hari,
                   (SELECT count(*) FROM temuan t WHERE t.proyek_id = p.id) AS temuan_total,
                   (SELECT count(*) FROM temuan t WHERE t.proyek_id = p.id AND t.status = 'diterima') AS temuan_diterima,
-                  (SELECT count(*) FROM temuan t WHERE t.proyek_id = p.id AND t.status = 'dikirim') AS temuan_dikirim,
+                  (SELECT count(*) FROM temuan t WHERE t.proyek_id = p.id AND t.terkirim AND NOT t.di_luar_scope
+                      AND t.status <> 'diterima') AS temuan_dikirim,
                   (SELECT count(*) FROM temuan t WHERE t.proyek_id = p.id AND t.status = 'perlu_perbaikan')
                       AS temuan_perlu_perbaikan,
                   coalesce((SELECT s.disetujui_pada IS NULL FROM scope_versi s WHERE s.proyek_id = p.id
@@ -89,7 +91,7 @@ def daftar_proyek(conn: Koneksi, pengguna: Pengguna):
                   -- Red Team tidak melihat laporan yang belum disetujui, termasuk statusnya.
                   (SELECT l.status FROM laporan l WHERE l.proyek_id = p.id AND (%s <> 'redteam' OR l.status = 'disetujui')
                    ORDER BY l.id DESC LIMIT 1) AS status_laporan,
-                  (SELECT count(*) FROM temuan t WHERE %s <> 'redteam' AND t.proyek_id = p.id AND t.status = 'diterima'
+                  (SELECT count(*) FROM temuan t WHERE %s <> 'redteam' AND t.proyek_id = p.id AND t.terkirim
                       AND NOT t.di_luar_scope AND NOT EXISTS (
                           SELECT 1 FROM laporan_temuan lt WHERE lt.temuan_id = t.id AND lt.laporan_id = (
                               SELECT max(l.id) FROM laporan l WHERE l.proyek_id = p.id))) AS temuan_belum_dilaporkan,
@@ -116,6 +118,13 @@ def buat_proyek(data: ProyekBaru, conn: Koneksi, pm: PM):
         (data.klien_id, data.nama, data.method, data.deadline),
     ).fetchone()
     catat_audit(conn, f"pengguna:{pm['id']}", "buat_proyek", f"proyek:{proyek['id']}")
+    if data.scope:
+        from app.scope import Persetujuan, setujui_scope, versi_baru  # scope.py mengimpor modul ini
+
+        scope_id = versi_baru(conn, proyek["id"], "Diisi langsung oleh PM saat membuat proyek.")
+        # Metode dan deadline cukup dari isian proyek supaya tidak ada dua nilai yang berbeda.
+        simpan_isi(conn, scope_id, data.scope.model_copy(update={"method": None, "deadline": None}))
+        setujui_scope(scope_id, Persetujuan(), conn, pm)
     return ambil_proyek(conn, proyek["id"], pm)
 
 

@@ -166,6 +166,6 @@ def test_data_contoh(klien_http, conn, monkeypatch):
 
     menunggu, selesai = (next(p["id"] for p in daftar if p["status"] == s) for s in ("review_laporan", "selesai"))
     teks, baca = pdf(c, c.get(f"/api/proyek/{selesai}/laporan").json()[0]["id"])
-    assert "Klinik Contoh Sehat" in teks and sum(len(h.images) for h in baca.pages) == 2
+    assert "Klinik Contoh Sehat" in teks and sum(len(h.images) for h in baca.pages) == 3
     l = c.get(f"/api/proyek/{menunggu}/laporan").json()[0]
     assert l["masalah"] == [] and c.post(f"/api/laporan/{l['id']}/setujui").status_code == 200

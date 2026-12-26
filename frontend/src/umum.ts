@@ -14,5 +14,5 @@ export const NAMA_SEVERITY: Record<Severity, string> = { critical: 'Critical', h
 
 export const pesanGalat = (e: unknown) => (e instanceof Error ? e.message : 'Terjadi kesalahan.')
 
-export const tanggal = (iso: string | null) =>
-  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Kosong'
+export const tanggal = (iso: string | null, bulan: 'long' | 'short' = 'long') =>
+  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: bulan, year: 'numeric' }) : 'Kosong'

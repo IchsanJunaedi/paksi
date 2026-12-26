@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 import psycopg
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints, field_validator, model_validator
 
 from app import config
 from app.agen_temuan import periksa_temuan_dengan_ai
@@ -14,6 +14,7 @@ from app.db import catat_audit
 from app.keamanan import Koneksi, Pengguna, wajib_peran
 from app.kuota import alasan_ai_gagal
 from app.pencocokan import cek_target
+from app.cvss_skor import hitung, periksa_vektor
 from app.proyek import ambil_proyek, ambil_scope
 
 router = APIRouter(prefix="/api")
@@ -43,7 +44,20 @@ class IsiTemuan(BaseModel):
     deskripsi: Panjang = ""
     langkah: Panjang = ""
     dampak: Panjang = ""
+    saran: Panjang = ""
+    cvss_vektor: str | None = None
     severity: Literal["critical", "high", "medium", "low", "info"] | None = None
+
+    @field_validator("cvss_vektor")
+    @classmethod
+    def _vektor_sah(cls, v: str | None) -> str | None:
+        return periksa_vektor(v) if v else None
+
+    @model_validator(mode="after")
+    def _severity_dari_cvss(self):
+        if self.cvss_vektor:
+            self.severity = hitung(self.cvss_vektor)[1]
+        return self
 
 
 class Alasan(BaseModel):
@@ -79,6 +93,7 @@ def _daftar(conn: psycopg.Connection, proyek_id: int, temuan_id: int | None = No
     scope = ambil_scope(conn, proyek_id, disetujui=True)
     for t in daftar:
         t["penolakan_scope"] = None
+        t["cvss_skor"] = hitung(t["cvss_vektor"])[0] if t["cvss_vektor"] else None
         if t["di_luar_scope"] and scope:
             _, alasan, aturan = cek_target(t["target"], scope["items"])
             t["penolakan_scope"] = {"pesan": alasan, "aturan": aturan, "scope_versi": scope["nomor_versi"]}
@@ -98,6 +113,7 @@ def _kunci_untuk_diubah(conn: psycopg.Connection, temuan_id: int) -> dict:
 
 def _turunkan_status(conn: psycopg.Connection, temuan: dict) -> dict:
     """Temuan diterima yang isinya berubah harus dikirim dan diperiksa ulang. Mengembalikan detail audit."""
+    conn.execute("UPDATE temuan SET terkirim = false WHERE id = %s", (temuan["id"],))
     if temuan["status"] != "diterima":
         return {}
     conn.execute("UPDATE temuan SET status = 'perlu_perbaikan' WHERE id = %s", (temuan["id"],))
@@ -119,9 +135,10 @@ def buat_temuan(proyek_id: int, data: IsiTemuan, conn: Koneksi, rt: RedTeam):
     except AturanDilanggar as e:
         raise _tolak(e) from e
     temuan = conn.execute(
-        """INSERT INTO temuan (proyek_id, judul, target, deskripsi, langkah, dampak, severity, dibuat_oleh)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id, proyek_id""",
-        (proyek_id, data.judul, data.target, data.deskripsi, data.langkah, data.dampak, data.severity, rt["id"]),
+        """INSERT INTO temuan (proyek_id, dibuat_oleh, judul, target, deskripsi, langkah, dampak, saran, cvss_vektor, severity)
+           VALUES (%(proyek_id)s, %(rt)s, %(judul)s, %(target)s, %(deskripsi)s, %(langkah)s, %(dampak)s, %(saran)s,
+                   %(cvss_vektor)s, %(severity)s) RETURNING id, proyek_id""",
+        {**data.model_dump(), "proyek_id": proyek_id, "rt": rt["id"]},
     ).fetchone()
     catat_audit(conn, f"pengguna:{rt['id']}", "buat_temuan", f"temuan:{temuan['id']}")
     return _satu(conn, temuan)
@@ -140,9 +157,10 @@ def ubah_temuan(temuan_id: int, data: IsiTemuan, conn: Koneksi, rt: RedTeam):
     if not berubah and not lama["di_luar_scope"]:
         return _satu(conn, temuan)
     conn.execute(
-        """UPDATE temuan SET judul = %s, target = %s, deskripsi = %s, langkah = %s, dampak = %s, severity = %s,
-               di_luar_scope = false WHERE id = %s""",
-        (data.judul, data.target, data.deskripsi, data.langkah, data.dampak, data.severity, temuan_id),
+        """UPDATE temuan SET judul = %(judul)s, target = %(target)s, deskripsi = %(deskripsi)s, langkah = %(langkah)s,
+               dampak = %(dampak)s, saran = %(saran)s, cvss_vektor = %(cvss_vektor)s, severity = %(severity)s,
+               di_luar_scope = false WHERE id = %(id)s""",
+        {**data.model_dump(), "id": temuan_id},
     )
     detail = {"bidang": berubah, **_turunkan_status(conn, lama)}
     catat_audit(conn, f"pengguna:{rt['id']}", "ubah_temuan", f"temuan:{temuan_id}", detail)
@@ -159,7 +177,7 @@ def kirim_temuan(temuan_id: int, conn: Koneksi, rt: RedTeam):
     except AturanDilanggar as e:
         raise _tolak(e) from e
     dikirim = conn.execute(
-        """UPDATE temuan SET status = 'dikirim', di_luar_scope = false
+        """UPDATE temuan SET status = 'dikirim', di_luar_scope = false, terkirim = true
            WHERE id = %s AND status = ANY(%s) RETURNING id""",
         (temuan_id, BISA_DIKIRIM),
     ).fetchone()
@@ -188,7 +206,7 @@ def terima_manual(temuan_id: int, conn: Koneksi, tw: TW):
 def kembalikan_manual(temuan_id: int, data: Alasan, conn: Koneksi, tw: TW):
     temuan = _ambil(conn, temuan_id, tw)
     try:
-        kembalikan(conn, temuan_id, data.alasan, ["dikirim", "diterima"], tw["id"])
+        kembalikan(conn, temuan_id, data.alasan, ["dikirim", "diterima", "perlu_perbaikan"], tw["id"])
     except AturanDilanggar as e:
         raise _tolak(e) from e
     catat_audit(conn, f"pengguna:{tw['id']}", "kembalikan_temuan", f"temuan:{temuan_id}", {"alasan": data.alasan})

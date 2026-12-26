@@ -41,11 +41,12 @@ class Kembalikan(BaseModel):
     alasan: str = Field(min_length=5, max_length=2000)
 
 
-SISTEM = """Kamu membantu Technical Writer menyusun laporan pretest dari temuan pentest yang sudah diterima.
+SISTEM = """Kamu membantu Technical Writer menyusun laporan pretest dari temuan pentest yang sudah dikirim Red Team.
 Tabel, ruang lingkup, dan detail temuan disusun oleh aplikasi. Tugasmu hanya tiga bagian:
 - ringkasan_eksekutif: 2-4 kalimat untuk pembaca non-teknis. Apa yang diuji, jumlah temuan, risiko terpenting,
   tindakan paling mendesak. Hindari istilah teknis.
 - rekomendasi: untuk SETIAP temuan, tindakan perbaikan spesifik dan satu tindakan_singkat.
+  Kalau temuan punya saran dari Red Team, isinya harus sejalan dengan saran itu.
 - kesimpulan: 2-3 kalimat tentang kondisi saat pretest dan langkah berikutnya: perbaikan oleh klien, lalu retest.
 
 Cara kerja: baca_proyek dan daftar_temuan_diterima, lalu baca_temuan untuk semua id sekaligus, lalu simpan_draf_laporan.
@@ -58,7 +59,7 @@ Aturan:
   sebutkan saja temuan dan risikonya.
 - Tulis bahasa Indonesia polos tanpa format Markdown.
 - minta_perbaikan hanya kalau sebuah temuan benar-benar tidak bisa dipahami sehingga rekomendasi tidak bisa ditulis.
-  Temuan sudah pernah diperiksa, jadi ini jarang. Penyusunan laporan berhenti kalau kamu memakainya."""
+  Ini jarang. Kalau tool menolaknya, tulis rekomendasi umum untuk jenis kelemahan itu dari isi yang ada. Penyusunan laporan berhenti kalau kamu memakainya."""
 
 
 def _periksa_fakta(draf: DrafLaporan, sumber: str, ids: list[int]) -> None:
@@ -109,7 +110,7 @@ def susun_narasi(
         ids = Baca.model_validate(data).temuan_ids
         asing = [i for i in ids if i not in per_id]
         if asing:
-            raise GalatTool(f"Bukan temuan yang diterima di proyek ini: {asing}")
+            raise GalatTool(f"Bukan temuan di laporan ini: {asing}")
         return json.dumps([per_id[i] for i in ids], ensure_ascii=False)
 
     def simpan(data: dict) -> str:
@@ -129,11 +130,11 @@ def susun_narasi(
     def minta(data: dict) -> str:
         isi = Kembalikan.model_validate(data)
         if isi.temuan_id not in per_id:
-            raise GalatTool("Bukan temuan yang diterima di proyek ini.")
+            raise GalatTool("Bukan temuan di laporan ini.")
         try:
             kembalikan(conn, isi.temuan_id, isi.alasan, ["diterima"], None)
         except AturanDilanggar as e:
-            raise GalatTool(e.pesan) from e
+            raise GalatTool("Temuan ini belum diterima, jadi TW yang memutuskan. Tulis rekomendasi dari isi yang ada.") from e
         hasil["dikembalikan"] = isi.temuan_id
         return "Temuan dikembalikan ke Red Team."
 

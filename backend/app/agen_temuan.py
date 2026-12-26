@@ -77,7 +77,7 @@ def _buat_tool(conn: psycopg.Connection, temuan: dict, keputusan: list[str]) -> 
         return "BOLEH. Target ada di dalam scope."
 
     def baca_temuan(_: dict) -> str:
-        isi = {k: temuan[k] for k in ("id", "judul", "target", "deskripsi", "langkah", "dampak", "severity")}
+        isi = {k: temuan[k] for k in ("id", "judul", "target", "deskripsi", "langkah", "dampak", "saran", "severity")}
         isi["evidence"] = conn.execute(
             "SELECT nama_file, keterangan FROM evidence WHERE temuan_id = %s ORDER BY id", (temuan_id,)
         ).fetchall()

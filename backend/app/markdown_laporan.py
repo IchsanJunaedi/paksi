@@ -5,10 +5,12 @@ from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 MAKS_PIKSEL = 1600
 _GAMBAR = re.compile(r"!\[(.*)\]\(evidence:(\d+)\)")
+_GRAFIK = re.compile(r"!\[.*\]\(grafik:(\d{1,4}(?:,\d{1,4}){4})\)")
+FOLDER_FONT = Path(__file__).parent / "font"
 
 
 def polos(teks: str) -> str:
@@ -32,7 +34,7 @@ def ratakan(tabel: list[list[str]]) -> tuple[list[list[str]], list[int]]:
 
 
 def blok(markdown: str) -> Iterator[tuple]:
-    """('tabel', baris) | ('judul', teks) | ('subjudul', teks) | ('gambar', evidence_id, nama)
+    """('tabel', baris) | ('judul', tingkat 1-5, teks) | ('gambar', evidence_id, nama) | ('grafik', jumlah)
     | ('butir', teks) | ('langkah', teks) | ('paragraf', teks) | ('jeda',)"""
     semua, i = markdown.replace("\r\n", "\n").split("\n"), 0
     while i < len(semua):
@@ -46,10 +48,10 @@ def blok(markdown: str) -> Iterator[tuple]:
             if isi:
                 yield "tabel", isi
             continue
-        if baris.startswith("### "):
-            yield "subjudul", baris[4:]
-        elif re.match("##? ", baris):
-            yield "judul", baris.lstrip("#").strip()
+        if judul := re.match("(#{1,5}) (.*)", baris):
+            yield "judul", len(judul[1]), judul[2].strip()
+        elif grafik := _GRAFIK.fullmatch(baris.strip()):
+            yield "grafik", [int(n) for n in grafik[1].split(",")]
         elif gambar := _GAMBAR.fullmatch(baris.strip()):
             yield "gambar", int(gambar[2]), polos(gambar[1])
         elif baris.startswith("- "):
@@ -77,3 +79,22 @@ def baca_gambar(path: Path | None) -> tuple[BytesIO, int, int] | None:
     g.save(data, "PNG")
     data.seek(0)
     return data, g.width, g.height
+
+
+def gambar_grafik(jumlah: list[int]) -> tuple[BytesIO, int, int]:
+    """Diagram batang temuan per severity, dari Critical sampai Info."""
+    g = Image.new("RGB", (1000, 230), "white")
+    d = ImageDraw.Draw(g)
+    huruf = ImageFont.truetype(str(FOLDER_FONT / "LiberationSans-Regular.ttf"), 20)
+    batang = zip(("Critical", "High", "Medium", "Low", "Info"), ("#96231c", "#d9532c", "#e0a11e", "#2f72b8", "#8a9ba0"), jumlah)
+    for i, (nama, warna, n) in enumerate(batang):
+        y = 6 + i * 44
+        d.text((10, y + 6), nama, font=huruf, fill="#14262b")
+        panjang = round(760 * n / max(*jumlah, 1))
+        if n:
+            d.rectangle((150, y, 150 + panjang, y + 32), fill=warna)
+        d.text((162 + panjang, y + 6), str(n), font=huruf, fill="#14262b")
+    data = BytesIO()
+    g.save(data, "PNG")
+    data.seek(0)
+    return data, *g.size

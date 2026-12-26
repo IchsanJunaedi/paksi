@@ -39,7 +39,7 @@ export type RingkasProyek = Proyek & {
   temuan_perlu_perbaikan: number
   scope_menunggu: boolean
   temuan_saya: number
-  /** Temuan diterima yang belum ada di laporan terbaru. */
+  /** Temuan terkirim yang belum ada di laporan terbaru. */
   temuan_belum_dilaporkan: number
   status_laporan: Laporan['status'] | null
   /** Jumlah target in-scope per tipe, dari scope yang sudah disetujui. */
@@ -75,15 +75,21 @@ export type IsiTemuan = {
   deskripsi: string
   langkah: string
   dampak: string
+  saran: string
+  /** Kalau diisi, server menghitung severity dari sini. */
+  cvss_vektor: string | null
   severity: Severity | null
 }
 export type Temuan = IsiTemuan & {
   id: number
+  cvss_skor: number | null
   status: 'draft' | 'dikirim' | 'perlu_perbaikan' | 'diterima'
   di_luar_scope: boolean
   penolakan_scope: PenolakanScope | null
   pembuat: string
   dibuat_oleh: number
+  /** Isi saat ini sudah dikirim Red Team, jadi boleh dipakai TW di draf walau belum diterima. */
+  terkirim: boolean
   evidence: { id: number; nama_file: string; keterangan: string }[]
   komentar: { id: number; penulis: string; isi: string; dibuat_pada: string }[]
 }

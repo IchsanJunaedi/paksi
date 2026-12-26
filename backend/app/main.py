@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import audit, auth, demo, laporan, proyek, scope, temuan
+from app import audit, auth, cvss_skor, demo, laporan, proyek, scope, temuan
 from app.config import wajib
 from app.kuota import batas_harian
 from app.pesan_galat import tangani_validasi
@@ -19,5 +19,5 @@ app.add_middleware(
     same_site="lax",
     https_only=os.getenv("COOKIE_SECURE", "false").lower() == "true",
 )
-for modul in (auth, demo, proyek, scope, temuan, laporan, audit):
+for modul in (auth, demo, proyek, scope, cvss_skor, temuan, laporan, audit):
     app.include_router(modul.router)

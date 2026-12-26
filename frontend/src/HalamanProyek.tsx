@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api, type DetailProyek, type IsiScope, type ItemScope, type Method, type Pengguna, type Scope } from './api'
+import { EditorItem } from './ItemScope'
 import { BagianLaporan } from './Laporan'
 import { DaftarTemuan } from './Temuan'
-import { GagalMuat, Kosong, Memuat, PilihFile } from './komponen'
-import { NAMA_METHOD, NAMA_PERAN, NAMA_STATUS, pesanGalat, tanggal } from './umum'
+import { GagalMuat, Kosong, Lambang, Memuat, PilihFile, StatusProyek } from './komponen'
+import { NAMA_METHOD, NAMA_PERAN, pesanGalat, tanggal } from './umum'
 
 type Jalankan = (aksi: () => Promise<DetailProyek>, sukses?: string) => Promise<boolean>
 type Asal = 'proyek' | 'scope'
-
-const TIPE: ItemScope['tipe'][] = ['url', 'domain', 'ip', 'cidr', 'aplikasi', 'aktivitas']
 
 function DaftarItem({ judul, items }: { judul: string; items: ItemScope[] }) {
   return (
@@ -44,8 +43,6 @@ function EditorScope({ scope, tombol, sibuk, onSimpan, onUbah }: {
     deadline: scope.deadline, items: scope.items,
   })
   const ubah = (baru: Partial<IsiScope>) => { setIsi({ ...isi, ...baru }); onUbah?.() }
-  const ubahItem = (n: number, baru: Partial<ItemScope>) =>
-    ubah({ items: isi.items.map((i, m) => (m === n ? { ...i, ...baru } : i)) })
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSimpan(isi) }}>
@@ -61,21 +58,8 @@ function EditorScope({ scope, tombol, sibuk, onSimpan, onUbah }: {
         <label>Periode mulai<input type="date" value={isi.periode_mulai ?? ''} onChange={(e) => ubah({ periode_mulai: e.target.value || null })} /></label>
         <label>Periode selesai<input type="date" value={isi.periode_selesai ?? ''} onChange={(e) => ubah({ periode_selesai: e.target.value || null })} /></label>
       </div>
-      {isi.items.map((item, n) => (
-        <div className="baris-item" key={n}>
-          <select aria-label={`Jenis item ${n + 1}`} value={item.jenis} onChange={(e) => ubahItem(n, { jenis: e.target.value as ItemScope['jenis'] })}>
-            <option value="in_scope">Boleh diuji</option>
-            <option value="dilarang">Dilarang</option>
-          </select>
-          <select aria-label={`Tipe item ${n + 1}`} value={item.tipe} onChange={(e) => ubahItem(n, { tipe: e.target.value as ItemScope['tipe'] })}>
-            {TIPE.map((t) => <option key={t}>{t}</option>)}
-          </select>
-          <input aria-label={`Nilai item ${n + 1}`} required value={item.nilai} onChange={(e) => ubahItem(n, { nilai: e.target.value })} />
-          <button type="button" className="sekunder" aria-label={`Hapus item ${n + 1}`} onClick={() => ubah({ items: isi.items.filter((_, m) => m !== n) })}>Hapus</button>
-        </div>
-      ))}
+      <EditorItem items={isi.items} onUbah={(items) => ubah({ items })} />
       <div className="aksi">
-        <button type="button" className="sekunder" onClick={() => ubah({ items: [...isi.items, { jenis: 'in_scope', tipe: 'url', nilai: '' }] })}>Tambah item</button>
         <button disabled={sibuk}>{tombol}</button>
       </div>
     </form>
@@ -145,7 +129,7 @@ function Tim({ proyek, sibuk, jalankan }: { proyek: DetailProyek; sibuk: boolean
   const calon = proyek.calon_anggota
   if (!calon) {
     return (
-      <section className="kartu">
+      <section className="kartu tim">
         <h2>Tim</h2>
         {proyek.anggota.length === 0 && <p>Belum ada anggota tim.</p>}
         <ul>{proyek.anggota.map((a) => <li key={a.id}>{a.nama} ({NAMA_PERAN[a.peran]})</li>)}</ul>
@@ -153,7 +137,7 @@ function Tim({ proyek, sibuk, jalankan }: { proyek: DetailProyek; sibuk: boolean
     )
   }
   return (
-    <section className="kartu">
+    <section className="kartu tim">
       <h2>Tim</h2>
       {calon.map((a) => (
         <label className="radio" key={a.id}>
@@ -237,16 +221,22 @@ export function HalamanProyek({ id, pengguna, fokus }: { id: number; pengguna: P
 
   return (
     <>
-      <p><a href="#">{pm ? 'Semua proyek' : peran === 'redteam' ? 'Proyek saya' : 'Antrean kerja'}</a></p>
-      <h1>{proyek.nama}</h1>
+      <p className="kembali"><a href="#">{pm ? 'Semua proyek' : peran === 'redteam' ? 'Proyek saya' : 'Antrean kerja'}</a></p>
+      <div className="judul-proyek besar">
+        <Lambang id={proyek.id} nama={proyek.nama} />
+        <div><h1>{proyek.nama}</h1><StatusProyek status={proyek.status} /></div>
+      </div>
+      <div className="dua-kolom">
+      <aside className="kartu fakta">
       <dl className="ringkas">
         <div><dt>Perusahaan</dt><dd>{proyek.klien}</dd></div>
         <div><dt>Metode</dt><dd>{NAMA_METHOD[proyek.method]}</dd></div>
         <div><dt>Deadline</dt><dd>{tanggal(proyek.deadline)}</dd></div>
-        <div><dt>Status</dt><dd>{NAMA_STATUS[proyek.status]}</dd></div>
       </dl>
-      {pesan}
       {peran === 'redteam' && berlaku && !membuatTemuan && <button className="utama" onClick={() => setMembuatTemuan(true)}>Kirim temuan</button>}
+      </aside>
+      <div className="utama-proyek">
+      {pesan}
       {!pm && proyek.ada_scope_menunggu && (
         <p className="peringatan">
           {berlaku ? `Ada scope baru yang menunggu persetujuan PM. Sampai disetujui, tetap pakai versi ${berlaku.nomor_versi} di bawah.`
@@ -278,7 +268,9 @@ export function HalamanProyek({ id, pengguna, fokus }: { id: number; pengguna: P
       {berlaku && <DaftarTemuan key={berlaku.id} proyekId={id} pengguna={pengguna} scope={berlaku} fokusId={Number(/^temuan\/(\d+)$/.exec(fokus)?.[1]) || null}
         membuat={membuatTemuan} setMembuat={setMembuatTemuan} segarkan={laporanBerubah} onBerubah={() => setTemuanBerubah((n) => n + 1)} />}
       {berlaku && <BagianLaporan key={`${berlaku.id}-${temuanBerubah}`} proyekId={id} peran={peran} fokus={fokus === 'laporan' && temuanBerubah === 0} onBerubah={() => setLaporanBerubah((n) => n + 1)} />}
+      </div>
       <Tim proyek={proyek} sibuk={sibuk} jalankan={jalankan} />
+      </div>
     </>
   )
 }

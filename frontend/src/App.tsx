@@ -3,7 +3,7 @@ import { api, GalatApi, type Peran, type Pengguna } from './api'
 import { HalamanAudit } from './Audit'
 import { DaftarProyek } from './DaftarProyek'
 import { HalamanProyek } from './HalamanProyek'
-import { Memuat } from './komponen'
+import { Ikon, Logo, Memuat } from './komponen'
 import { NAMA_PERAN, pesanGalat } from './umum'
 
 const bacaHash = () => location.hash.replace(/^#/, '')
@@ -37,9 +37,14 @@ function Login({ info, onMasuk }: { info: string; onMasuk: (p: Pengguna) => void
   }
 
   return (
-    <main className="login">
-      <h1>PAKSI</h1>
-      <p>Ruang kerja konsultan pentest</p>
+    <div className="login">
+      <div className="sampul">
+        <Logo />
+        <h1>PAKSI</h1>
+        <p>Ruang kerja konsultan pentest, dari scope sampai laporan.</p>
+      </div>
+      <main>
+      <h2>Masuk</h2>
       {info && <p className="info">{info}</p>}
       <form onSubmit={kirim}>
         <label>
@@ -62,7 +67,8 @@ function Login({ info, onMasuk }: { info: string; onMasuk: (p: Pengguna) => void
           ))}
         </section>
       )}
-    </main>
+      </main>
+    </div>
   )
 }
 
@@ -108,20 +114,20 @@ export default function App() {
       {pengguna === null ? (
         <Login info={info} onMasuk={(p) => { setGalat(''); setInfo(''); setPengguna(p) }} />
       ) : (
-        <>
+        <div className="kerangka">
           <header>
-            <a href="#"><strong>PAKSI</strong></a>
+            <a className="merek" href="#"><Logo />PAKSI</a>
             <nav>
-              <a href="#" aria-current={hash !== 'audit' ? 'page' : undefined}>{pengguna.peran === 'tw' ? 'Antrean' : 'Proyek'}</a>
-              {pengguna.peran === 'pm' && <a href="#audit" aria-current={hash === 'audit' ? 'page' : undefined}>Jejak audit</a>}
+              <a href="#" aria-current={hash !== 'audit' ? 'page' : undefined}><Ikon nama={pengguna.peran === 'tw' ? 'antrean' : 'proyek'} />{pengguna.peran === 'tw' ? 'Antrean' : 'Proyek'}</a>
+              {pengguna.peran === 'pm' && <a href="#audit" aria-current={hash === 'audit' ? 'page' : undefined}><Ikon nama="audit" />Jejak audit</a>}
             </nav>
-            <span>{pengguna.nama} ({NAMA_PERAN[pengguna.peran]})</span>
-            <button className="sekunder" onClick={keluar}>Keluar</button>
+            <p className="akun"><strong>{pengguna.nama}</strong><span>{NAMA_PERAN[pengguna.peran]}</span></p>
+            <button className="keluar" onClick={keluar}><Ikon nama="keluar" />Keluar</button>
           </header>
           <main>
             {hash === 'audit' && pengguna.peran === 'pm' ? <HalamanAudit /> : proyekId ? <HalamanProyek key={hash} id={proyekId} pengguna={pengguna} fokus={hash.split('/').slice(2).join('/')} /> : <DaftarProyek peran={pengguna.peran} />}
           </main>
-        </>
+        </div>
       )}
     </>
   )

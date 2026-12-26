@@ -1,17 +1,19 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, GalatApi, type IsiTemuan, type PenolakanScope, type Pengguna, type Peran, type Scope, type Severity, type Temuan } from './api'
-import { GagalMuat, Kosong, Memuat, PilihFile } from './komponen'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { api, GalatApi, type IsiTemuan, type ItemScope, type PenolakanScope, type Pengguna, type Peran, type Scope, type Severity, type Temuan } from './api'
+import { PilihCvss } from './Cvss'
+import { GagalMuat, Kosong, LabelSeverity, Memuat, PilihFile } from './komponen'
 import { NAMA_SEVERITY, pesanGalat } from './umum'
 
 const STATUS: Record<Temuan['status'], string> = {
   draft: 'Belum dikirim', dikirim: 'Menunggu pemeriksaan', perlu_perbaikan: 'Perlu perbaikan', diterima: 'Diterima',
 }
 const SEVERITY: Severity[] = ['critical', 'high', 'medium', 'low', 'info']
-const KOSONG: IsiTemuan = { judul: '', target: '', deskripsi: '', langkah: '', dampak: '', severity: null }
+const KOSONG: IsiTemuan = { judul: '', target: '', deskripsi: '', langkah: '', dampak: '', saran: '', cvss_vektor: null, severity: null }
 
 const MEMERIKSA = 'AI sedang memeriksa temuan. Biasanya kurang dari satu menit…'
 const EKSTENSI = '.png,.jpg,.jpeg,.pdf,.txt'
-type Bukti = { file?: File; keterangan: string }
+type Bukti = { file: File; keterangan: string }
+const MAKS_BUKTI = 10
 
 function kirimEvidence(id: number, file: File, keterangan: string) {
   const data = new FormData()
@@ -48,14 +50,60 @@ function Galat({ e }: { e: unknown }) {
   return <p className="galat" role="alert">{pesanGalat(e)}</p>
 }
 
+const punyaEndpoint = (i: ItemScope) => ['url', 'domain', 'ip'].includes(i.tipe) && !i.nilai.includes('*')
+const akar = (i: ItemScope) => i.nilai.trim().replace(/\/+$/, '')
+const cocokAkar = (i: ItemScope, target: string) => target === i.nilai || target === akar(i) || target.startsWith(`${akar(i)}/`)
+
+/** Aset dipilih dari scope yang disetujui PM, lalu ditambah endpoint. Aset bebas (wildcard, rentang IP) ditulis lengkap. */
+function PilihTarget({ awal, scope, onUbah }: { awal: string; scope: Scope; onUbah: (target: string) => void }) {
+  const aset = scope.items.filter((i) => i.jenis === 'in_scope' && i.tipe !== 'aktivitas')
+  const [pilihan, setPilihan] = useState(() => {
+    const cocok = aset.map((i, n) => [i, n] as const).filter(([i]) => awal && cocokAkar(i, awal)).sort((a, b) => b[0].nilai.length - a[0].nilai.length)[0]
+    if (cocok) return cocok[1]
+    return awal ? Math.max(aset.findIndex((i) => !punyaEndpoint(i) && i.tipe !== 'aplikasi'), -1) : aset.length === 1 ? 0 : -1
+  })
+  const item = aset[pilihan]
+  const [isi, setIsi] = useState(() => (item && punyaEndpoint(item) ? awal.slice(akar(item).length).replace(/^\//, '') : awal))
+
+  function atur(n: number, teks: string) {
+    setPilihan(n)
+    setIsi(teks)
+    const i = aset[n]
+    if (!i) onUbah(teks)
+    else if (i.tipe === 'aplikasi') onUbah(i.nilai)
+    else if (punyaEndpoint(i)) onUbah(teks.trim() ? `${akar(i)}/${teks.trim().replace(/^\/+/, '')}` : i.nilai)
+    else onUbah(teks)
+  }
+
+  return (
+    <div className="dua">
+      <label>Aset
+        <select required value={pilihan < 0 ? '' : pilihan} onChange={(e) => atur(e.target.value === '' ? -1 : Number(e.target.value), '')}>
+          <option value="">Pilih dari scope</option>
+          {aset.map((i, n) => <option key={n} value={n}>{i.nilai}</option>)}
+        </select>
+      </label>
+      {item && punyaEndpoint(item) && <label>Endpoint (opsional)<input maxLength={250} placeholder="login atau api/v1/pesanan" value={isi} onChange={(e) => atur(pilihan, e.target.value)} /></label>}
+      {item && !punyaEndpoint(item) && item.tipe !== 'aplikasi' && <label>Alamat lengkap<input required maxLength={300} value={isi} onChange={(e) => atur(pilihan, e.target.value)} /></label>}
+    </div>
+  )
+}
+
+function Langkah({ judul, ket, children }: { judul: string; ket?: string; children: ReactNode }) {
+  return <section className="langkah"><h4>{judul}</h4>{ket && <p className="keterangan">{ket}</p>}{children}</section>
+}
+
 function FormTemuan({ awal, tombol, scope, baru = false, onSimpan, onBatal }: {
   awal: IsiTemuan; tombol: string; scope: Scope; baru?: boolean
-  onSimpan: (isi: IsiTemuan, bukti: Bukti, langsungKirim: boolean) => Promise<void>; onBatal: () => void
+  onSimpan: (isi: IsiTemuan, bukti: Bukti[], langsungKirim: boolean) => Promise<void>; onBatal: () => void
 }) {
-  const [bukti, setBukti] = useState<Bukti>({ keterangan: '' })
+  const [bukti, setBukti] = useState<Bukti[]>([])
   const [isi, setIsi] = useState<IsiTemuan>({
-    judul: awal.judul, target: awal.target, deskripsi: awal.deskripsi, langkah: awal.langkah, dampak: awal.dampak, severity: awal.severity,
+    judul: awal.judul, target: awal.target, deskripsi: awal.deskripsi, langkah: awal.langkah, dampak: awal.dampak, saran: awal.saran,
+    cvss_vektor: awal.cvss_vektor, severity: awal.severity,
   })
+  // Satu aset di scope langsung terpilih, jadi targetnya juga harus terisi.
+  const target = isi.target || (scope.items.filter((i) => i.jenis === 'in_scope' && i.tipe !== 'aktivitas').length === 1 ? scope.items.find((i) => i.jenis === 'in_scope' && (punyaEndpoint(i) || i.tipe === 'aplikasi'))?.nilai ?? '' : '')
   const [galat, setGalat] = useState<unknown>()
   const [sibuk, setSibuk] = useState(false)
   const ubah = (baru: Partial<IsiTemuan>) => setIsi({ ...isi, ...baru })
@@ -64,11 +112,11 @@ function FormTemuan({ awal, tombol, scope, baru = false, onSimpan, onBatal }: {
   async function kirim(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const langsungKirim = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'kirim'
-    if (langsungKirim && !bukti.file) return setGalat(new Error('Lampirkan minimal satu evidence sebelum mengirim, atau simpan sebagai draf.'))
+    if (langsungKirim && !bukti.length) return setGalat(new Error('Lampirkan minimal satu evidence sebelum mengirim, atau simpan sebagai draf.'))
     setGalat(undefined)
     setSibuk(true)
     try {
-      await onSimpan(isi, bukti, langsungKirim)
+      await onSimpan({ ...isi, target }, bukti, langsungKirim)
     } catch (err) {
       setGalat(err)
       setSibuk(false)
@@ -78,25 +126,39 @@ function FormTemuan({ awal, tombol, scope, baru = false, onSimpan, onBatal }: {
   return (
     <form onSubmit={kirim}>
       {aktivitas.length > 0 && <p className="peringatan">Aktivitas yang dilarang: {aktivitas.map((a) => a.nilai).join('; ')}.</p>}
-      <label>Judul<input required maxLength={300} value={isi.judul} onChange={(e) => ubah({ judul: e.target.value })} /></label>
-      <label>Target<input required maxLength={300} placeholder="Pilih atau ketik alamat lengkap" list="target-scope" value={isi.target} onChange={(e) => ubah({ target: e.target.value })} /></label>
-      <datalist id="target-scope">{scope.items.filter((i) => i.jenis === 'in_scope').map((i) => <option key={i.nilai} value={i.nilai} />)}</datalist>
-      <label>Deskripsi<textarea rows={3} maxLength={20000} value={isi.deskripsi} onChange={(e) => ubah({ deskripsi: e.target.value })} /></label>
-      <label>Langkah reproduksi<textarea rows={4} maxLength={20000} value={isi.langkah} onChange={(e) => ubah({ langkah: e.target.value })} /></label>
-      <label>Dampak (opsional)<textarea rows={2} maxLength={20000} value={isi.dampak} onChange={(e) => ubah({ dampak: e.target.value })} /></label>
-      <label>
-        Severity usulan
-        <select value={isi.severity ?? ''} onChange={(e) => ubah({ severity: (e.target.value || null) as Severity | null })}>
-          <option value="">Belum dipilih</option>
-          {SEVERITY.map((s) => <option key={s} value={s}>{NAMA_SEVERITY[s]}</option>)}
-        </select>
-      </label>
+      <Langkah judul="Target" ket="Daftar ini berasal dari scope yang disetujui PM.">
+        <PilihTarget awal={awal.target} scope={scope} onUbah={(t) => ubah({ target: t })} />
+      </Langkah>
+      <Langkah judul="Tingkat keparahan (CVSS 4.0)">
+        <PilihCvss awal={awal.cvss_vektor} onUbah={(v) => ubah({ cvss_vektor: v })} />
+        {!isi.cvss_vektor && (
+          <label>
+            Severity, kalau CVSS belum dihitung
+            <select value={isi.severity ?? ''} onChange={(e) => ubah({ severity: (e.target.value || null) as Severity | null })}>
+              <option value="">Belum dipilih</option>
+              {SEVERITY.map((s) => <option key={s} value={s}>{NAMA_SEVERITY[s]}</option>)}
+            </select>
+          </label>
+        )}
+      </Langkah>
+      <Langkah judul="Bukti kelemahan">
+        <label>Judul<input required maxLength={300} placeholder="Jenis kelemahan dan lokasinya" value={isi.judul} onChange={(e) => ubah({ judul: e.target.value })} /></label>
+        <label>Deskripsi<textarea rows={4} maxLength={20000} placeholder="Kelemahan apa yang ada dan mengapa terjadi" value={isi.deskripsi} onChange={(e) => ubah({ deskripsi: e.target.value })} /></label>
+        <label>Langkah reproduksi<textarea rows={5} maxLength={20000} placeholder="1. Buka halaman…" value={isi.langkah} onChange={(e) => ubah({ langkah: e.target.value })} /></label>
+        <label>Impact<textarea rows={3} maxLength={20000} placeholder="Akibatnya bagi sistem, data, atau bisnis klien" value={isi.dampak} onChange={(e) => ubah({ dampak: e.target.value })} /></label>
+        <label>Saran perbaikan<textarea rows={3} maxLength={20000} placeholder="Tindakan yang perlu dilakukan klien" value={isi.saran} onChange={(e) => ubah({ saran: e.target.value })} /></label>
+      </Langkah>
       {baru && (
-        <>
-          <PilihFile label="Pilih file evidence" accept={EKSTENSI} file={bukti.file} disabled={sibuk} onPilih={(file) => setBukti({ ...bukti, file })} />
-          <p className="keterangan">PNG, JPG, PDF, atau TXT, maksimal 5 MB. File lain bisa ditambah setelah draf disimpan.</p>
-          <label>Keterangan evidence<input maxLength={1000} value={bukti.keterangan} onChange={(e) => setBukti({ ...bukti, keterangan: e.target.value })} /></label>
-        </>
+        <Langkah judul="Attachment" ket="PNG, JPG, PDF, atau TXT, maksimal 5 MB per file dan 10 file.">
+          {bukti.map((b, n) => (
+            <div className="baris-bukti" key={n}>
+              <span>{b.file.name}</span>
+              <input aria-label={`Keterangan ${b.file.name}`} placeholder="Keterangan gambar" maxLength={1000} value={b.keterangan} onChange={(e) => setBukti(bukti.map((x, m) => (m === n ? { ...x, keterangan: e.target.value } : x)))} />
+              <button type="button" className="sekunder" aria-label={`Hapus ${b.file.name}`} onClick={() => setBukti(bukti.filter((_, m) => m !== n))}>Hapus</button>
+            </div>
+          ))}
+          <PilihFile label="Tambah file" accept={EKSTENSI} disabled={sibuk || bukti.length >= MAKS_BUKTI} onPilih={(file) => { setBukti([...bukti, { file, keterangan: '' }]); setGalat(undefined) }} />
+        </Langkah>
       )}
       <Galat e={galat} />
       <div className="aksi">
@@ -126,7 +188,7 @@ function KartuTemuan({ temuan: t, peran, scope, buka, onUbah }: {
   const [alasan, setAlasan] = useState('')
   const bisaDiubah = peran === 'redteam' && t.status !== 'dikirim'
   const bisaDiterima = peran === 'tw' && (t.status === 'dikirim' || t.status === 'perlu_perbaikan')
-  const bisaDikembalikan = peran === 'tw' && (t.status === 'dikirim' || t.status === 'diterima')
+  const bisaDikembalikan = peran === 'tw' && (t.status === 'dikirim' || t.status === 'diterima' || (t.status === 'perlu_perbaikan' && t.terkirim))
 
   async function jalankan(label: string, aksi: () => Promise<Temuan>) {
     setGalat(undefined)
@@ -161,7 +223,7 @@ function KartuTemuan({ temuan: t, peran, scope, buka, onUbah }: {
   return (
     <details className="temuan" ref={kartu}>
       <summary>
-        #{t.id} {t.judul} <span className={`label ${t.status}`}>{STATUS[t.status]}</span>
+        <span className="judul-temuan">#{t.id} {t.judul}</span> <LabelSeverity nilai={t.severity} /> <span className={`label ${t.status}`}>{STATUS[t.status]}</span>
         {t.di_luar_scope && <span className="label perlu_perbaikan">Di luar scope</span>}
       </summary>
       {t.penolakan_scope && <Penolakan data={t.penolakan_scope} />}
@@ -180,10 +242,11 @@ function KartuTemuan({ temuan: t, peran, scope, buka, onUbah }: {
         <>
           <dl className="isi">
             <dt>Target</dt><dd>{t.target}</dd>
-            <dt>Severity usulan</dt><dd>{t.severity ? NAMA_SEVERITY[t.severity] : 'Belum dipilih'}</dd>
+            <dt>Severity</dt><dd>{t.severity ? NAMA_SEVERITY[t.severity] : 'Belum dipilih'}{t.cvss_skor !== null && `, CVSS 4.0: ${t.cvss_skor.toFixed(1)} (${t.cvss_vektor})`}</dd>
             <dt>Deskripsi</dt><dd>{t.deskripsi || 'Kosong'}</dd>
             <dt>Langkah reproduksi</dt><dd>{t.langkah || 'Kosong'}</dd>
-            <dt>Dampak</dt><dd>{t.dampak || 'Kosong'}</dd>
+            <dt>Impact</dt><dd>{t.dampak || 'Kosong'}</dd>
+            <dt>Saran perbaikan</dt><dd>{t.saran || 'Kosong'}</dd>
             <dt>Dibuat oleh</dt><dd>{t.pembuat}</dd>
           </dl>
           <h3>Evidence</h3>
@@ -249,14 +312,14 @@ export function DaftarTemuan({ proyekId, pengguna, scope, fokusId, membuat, setM
   const ganti = (baru: Temuan) => setDaftar((d) => d?.map((x) => (x.id === baru.id ? baru : x)))
 
   /** Draf disimpan lebih dulu, jadi isian tidak hilang kalau unggah atau kirim gagal. */
-  async function simpanBaru(isi: IsiTemuan, bukti: Bukti, langsungKirim: boolean) {
+  async function simpanBaru(isi: IsiTemuan, bukti: Bukti[], langsungKirim: boolean) {
     const baru = await api<Temuan>(`/proyek/${proyekId}/temuan`, 'POST', isi)
     setDaftar((d) => [...(d ?? []), baru])
     setMembuat(false)
     try {
-      if (bukti.file) {
-        setProses('Mengunggah evidence…')
-        ganti(await kirimEvidence(baru.id, bukti.file, bukti.keterangan))
+      for (const [n, b] of bukti.entries()) {
+        setProses(`Mengunggah file ${n + 1} dari ${bukti.length}…`)
+        ganti(await kirimEvidence(baru.id, b.file, b.keterangan))
       }
       if (langsungKirim) {
         setProses(MEMERIKSA)

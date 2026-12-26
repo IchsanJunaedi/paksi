@@ -38,16 +38,18 @@ def terima(conn: psycopg.Connection, temuan_id: int, dari_status: list[str]) -> 
     kosong = [k for k in ("deskripsi", "langkah", "severity") if not (t[k] or "").strip()]
     if kosong:
         raise AturanDilanggar(f"Belum diisi: {', '.join(kosong)}.")
-    conn.execute("UPDATE temuan SET status = 'diterima', di_luar_scope = false WHERE id = %s", (temuan_id,))
+    conn.execute("UPDATE temuan SET status = 'diterima', di_luar_scope = false, terkirim = true WHERE id = %s", (temuan_id,))
 
 
 def kembalikan(
     conn: psycopg.Connection, temuan_id: int, alasan: str, dari_status: list[str], pengguna_id: int | None
 ) -> None:
-    """pengguna_id None berarti dikembalikan oleh AI."""
+    """pengguna_id None berarti dikembalikan oleh AI: hanya catatan, TW tetap boleh memakai temuannya di draf.
+    Kalau TW yang mengembalikan, temuan keluar dari draf sampai dikirim ulang."""
     diubah = conn.execute(
-        "UPDATE temuan SET status = 'perlu_perbaikan' WHERE id = %s AND status = ANY(%s) RETURNING id",
-        (temuan_id, dari_status),
+        """UPDATE temuan SET status = 'perlu_perbaikan', terkirim = terkirim AND %s
+           WHERE id = %s AND status = ANY(%s) AND (status <> 'perlu_perbaikan' OR terkirim) RETURNING id""",
+        (pengguna_id is None, temuan_id, dari_status),
     ).fetchone()
     if diubah is None:
         raise AturanDilanggar("Status temuan sudah berubah, jadi tidak bisa dikembalikan.")

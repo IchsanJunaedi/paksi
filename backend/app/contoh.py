@@ -15,10 +15,11 @@ from app.agen_scope import IsiScope, simpan_isi
 from app.aturan_temuan import kembalikan, terima
 from app.db import catat_audit
 from app.kuota import hari_ini
-from app.laporan import ajukan_laporan, setujui_laporan, simpan_laporan, temuan_diterima
-from app.pdf import FOLDER_FONT
+from app.laporan import IsiLaporan, ajukan_laporan, setujui_laporan, simpan_laporan, temuan_terkirim, ubah_laporan
+from app.markdown_laporan import FOLDER_FONT
 from app.proyek import Anggota, KlienBaru, ProyekBaru, ambil_proyek, ambil_scope, atur_anggota, buat_klien, buat_proyek
 from app.scope import Persetujuan, setujui_scope, versi_baru
+from app.susun_laporan import kosong
 from app.temuan import IsiTemuan, buat_temuan, tambah_evidence
 
 
@@ -42,6 +43,8 @@ XSS = {
     "langkah": "1. Login sebagai pembeli.\n2. Tulis ulasan berisi <script>alert(1)</script>.\n"
     "3. Buka halaman produk dari akun lain.\n4. Kotak alert muncul.",
     "dampak": "Penyerang bisa menjalankan aksi atas nama pengunjung.",
+    "saran": "Terapkan output encoding pada isi ulasan sebelum ditampilkan.",
+    "cvss_vektor": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:P/VC:H/VI:H/VA:N/SC:L/SI:L/SA:N",
 }  # fmt: skip
 IDOR = {
     "judul": "Detail pesanan pelanggan lain bisa dibuka", "target": "https://api.contoh.test/pesanan", "severity": "high",
@@ -49,6 +52,8 @@ IDOR = {
     "langkah": "1. Login sebagai pembeli A.\n2. Buka pesanan milik A.\n3. Ganti nomor pesanan dengan milik B.\n"
     "4. Nama dan alamat B tampil.",
     "dampak": "Data pribadi pelanggan bocor.",
+    "saran": "Periksa kepemilikan pesanan di server pada setiap permintaan.",
+    "cvss_vektor": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N",
 }  # fmt: skip
 LOGIN = {
     "judul": "Tidak ada batas percobaan di halaman login", "target": "https://pasien.contoh.test/masuk",
@@ -56,12 +61,14 @@ LOGIN = {
     "deskripsi": "Halaman login menerima percobaan password tanpa batas, sehingga password bisa ditebak.",
     "langkah": "1. Kirim 100 password salah untuk akun uji.\n2. Kirim password yang benar.\n3. Login tetap berhasil.",
     "dampak": "Akun dengan password lemah bisa diambil alih.",
+    "cvss_vektor": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N",
 }  # fmt: skip
 SESI = {
     "judul": "Sesi tetap berlaku setelah logout", "target": "https://pasien.contoh.test/keluar", "severity": "low",
     "deskripsi": "Server tidak menghapus sesi saat pengguna logout, sehingga cookie lama masih bisa dipakai.",
     "langkah": "1. Login dan salin cookie sesi.\n2. Logout.\n3. Pakai cookie lama.\n4. Halaman pasien tetap terbuka.",
     "dampak": "Sesi di komputer bersama bisa dipakai orang lain.",
+    "cvss_vektor": "CVSS:4.0/AV:L/AC:L/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N",
 }  # fmt: skip
 UNGGAH = {
     "judul": "Dokumen pinjaman bisa dibuka tanpa login", "target": "https://pinjam.contoh.test/dokumen",
@@ -69,7 +76,16 @@ UNGGAH = {
     "deskripsi": "Alamat dokumen pinjaman bisa dibuka siapa pun tanpa sesi login.",
     "langkah": "1. Login dan salin alamat dokumen.\n2. Buka alamat itu di browser tanpa login.\n3. Dokumen tampil.",
     "dampak": "Dokumen identitas anggota koperasi terbuka untuk umum.",
+    "cvss_vektor": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:H/SI:N/SA:N",
 }  # fmt: skip
+
+
+ISIAN_TW = {
+    "kategori OWASP Top 10": "Kontrol akses dan autentikasi",
+    "lokasi pengujian": "Jarak jauh",
+    "standar pengujian yang dipakai": "OWASP Web Security Testing Guide",
+    "tautan atau nama acuan": "- OWASP Web Security Testing Guide",
+}
 
 
 def _url(*nilai: str, jenis: str = "in_scope") -> list[dict]:
@@ -109,7 +125,7 @@ def isi_contoh(conn: psycopg.Connection) -> bool:
         if not alasan:
             gambar = _gambar(isi["target"], [isi["judul"], *isi["langkah"].split("\n")[-2:]])
             tambah_evidence(tid, UploadFile(BytesIO(gambar), filename="bukti.png"), conn, rt, "Hasil langkah terakhir")
-        conn.execute("UPDATE temuan SET status = 'dikirim' WHERE id = %s", (tid,))
+        conn.execute("UPDATE temuan SET status = 'dikirim', terkirim = true WHERE id = %s", (tid,))
         catat_audit(conn, f"pengguna:{rt['id']}", "kirim_temuan", f"temuan:{tid}")
         if status == "diterima":
             terima(conn, tid, ["dikirim"])
@@ -119,7 +135,7 @@ def isi_contoh(conn: psycopg.Connection) -> bool:
             catat_audit(conn, "ai", "tool:minta_perbaikan", f"temuan:{tid}", {"berhasil": True, "hasil": alasan})
 
     def laporan(pid: int, ringkasan: str, kesimpulan: str, tindakan: dict[str, tuple[str, str]]) -> int:
-        daftar = temuan_diterima(conn, pid)
+        daftar = temuan_terkirim(conn, pid)
         narasi = {
             "ringkasan": ringkasan,
             "kesimpulan": kesimpulan,
@@ -128,6 +144,11 @@ def isi_contoh(conn: psycopg.Connection) -> bool:
         lid = simpan_laporan(conn, ambil_proyek(conn, pid, pm), ambil_scope(conn, pid, True), daftar, narasi)
         catat_audit(conn, "ai", "tool:simpan_draf_laporan", f"proyek:{pid}", {"berhasil": True, "hasil": "Draf tersimpan."})
         catat_audit(conn, f"pengguna:{tw['id']}", "generate_laporan", f"laporan:{lid}")
+        # Bagian yang di aplikasi diisi TW dengan tangan.
+        isi = conn.execute("SELECT isi_markdown FROM laporan WHERE id = %s", (lid,)).fetchone()["isi_markdown"]
+        for petunjuk, nilai in ISIAN_TW.items():
+            isi = isi.replace(kosong(petunjuk), nilai)
+        ubah_laporan(lid, IsiLaporan(isi_markdown=isi), conn, tw)
         ajukan_laporan(lid, conn, tw)
         return lid
 
@@ -141,7 +162,7 @@ def isi_contoh(conn: psycopg.Connection) -> bool:
     temuan(p, XSS)
     temuan(p, IDOR, "dikirim")
     temuan(p, {**XSS, "judul": "Pesan error menampilkan detail database", "target": "https://shop.contoh.test/cari",
-               "severity": "low", "deskripsi": "Pencarian dengan tanda kutip menampilkan pesan error database.",
+               "severity": "low", "cvss_vektor": None, "saran": "", "deskripsi": "Pencarian dengan tanda kutip menampilkan pesan error database.",
                "langkah": "1. Cari dengan satu tanda kutip.\n2. Pesan error muncul.", "dampak": ""},
            "perlu_perbaikan", "Belum ada evidence. Lampirkan minimal satu tangkapan layar pesan error.")  # fmt: skip
     temuan(p, {**SESI, "target": "https://api.contoh.test/keluar"}, "draft")

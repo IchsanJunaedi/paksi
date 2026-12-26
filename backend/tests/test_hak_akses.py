@@ -9,6 +9,7 @@ PUBLIK = {("POST", "/api/login"), ("POST", "/api/logout"), ("GET", "/api/demo"),
 # (metode, jalur): (peran yang boleh, apakah hanya untuk anggota proyek)
 MATRIKS = {
     ("GET", "/api/saya"): (SEMUA, False),
+    ("POST", "/api/cvss"): (SEMUA, False),
     ("GET", "/api/klien"): ({"pm"}, False),
     ("POST", "/api/klien"): ({"pm"}, False),
     ("GET", "/api/proyek"): (SEMUA, False),
@@ -37,6 +38,7 @@ MATRIKS = {
     ("GET", "/api/audit"): ({"pm"}, False),
 }
 BADAN = {
+    "/api/cvss": {"vektor": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"},
     "/api/klien": {"nama": "X"},
     "/api/proyek": {"klien_id": 1, "nama": "X", "method": "grey_box", "deadline": "2027-01-01"},
     "/api/proyek/{proyek_id}/anggota": {"pengguna_ids": []},

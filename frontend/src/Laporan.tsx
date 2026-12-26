@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Laporan, type Peran } from './api'
 import { GagalMuat, Kosong, Memuat } from './komponen'
-import { pesanGalat } from './umum'
+import { NAMA_SEVERITY, pesanGalat } from './umum'
 
 const STATUS: Record<Laporan['status'], string> = { draf: 'Draf', diajukan: 'Menunggu PM', dikembalikan: 'Dikembalikan', disetujui: 'Disetujui' }
 
@@ -10,6 +10,17 @@ const tebal = (t: string): ReactNode =>
   t.split(/(?<!\\)\*\*/).map((p, n) => (n % 2 ? <strong key={n}>{polos(p)}</strong> : <Fragment key={n}>{polos(p)}</Fragment>))
 const sel = (b: string) => b.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((s) => s.trim())
 
+const TINGKAT = ['critical', 'high', 'medium', 'low', 'info'] as const
+
+function Grafik({ jumlah }: { jumlah: number[] }) {
+  const maks = Math.max(...jumlah, 1)
+  return (
+    <dl className="grafik">
+      {TINGKAT.map((t, n) => <div key={t}><dt>{NAMA_SEVERITY[t]}</dt><dd><span className={`batang-${t}`} style={{ width: `${(85 * (jumlah[n] ?? 0)) / maks}%` }} />{jumlah[n] ?? 0}</dd></div>)}
+    </dl>
+  )
+}
+
 /** Bentuk Markdown yang dikenal sama dengan backend/app/markdown_laporan.py. */
 function Pratinjau({ isi }: { isi: string }) {
   const baris = isi.split('\n')
@@ -17,6 +28,8 @@ function Pratinjau({ isi }: { isi: string }) {
   for (let i = 0; i < baris.length; i++) {
     const b = baris[i]
     const gambar = /^!\[(.*)\]\(evidence:(\d+)\)$/.exec(b.trim())
+    const grafik = /^!\[.*\]\(grafik:([\d,]+)\)$/.exec(b.trim())
+    const judul = /^(#{1,5}) (.*)$/.exec(b)
     if (b.startsWith('|')) {
       const mulai = i
       const tabel: string[][] = []
@@ -32,8 +45,10 @@ function Pratinjau({ isi }: { isi: string }) {
           </table>
         </div>,
       )
-    } else if (b.startsWith('### ')) hasil.push(<h4 key={i}>{polos(b.slice(4))}</h4>)
-    else if (/^##? /.test(b)) hasil.push(<h3 key={i}>{polos(b.replace(/^#+ /, ''))}</h3>)
+    } else if (judul) {
+      const H = (['h3', 'h3', 'h4', 'h4', 'h5'] as const)[judul[1].length - 1]
+      hasil.push(<H key={i}>{polos(judul[2])}</H>)
+    } else if (grafik) hasil.push(<Grafik key={i} jumlah={grafik[1].split(',').map(Number)} />)
     else if (gambar) hasil.push(<img key={i} src={`/api/evidence/${gambar[2]}`} alt={polos(gambar[1])} />)
     else if (b.startsWith('- ')) hasil.push(<p className="butir" key={i}>• {tebal(b.slice(2))}</p>)
     else if (/^\d+\. /.test(b)) hasil.push(<p className="butir" key={i}>{tebal(b)}</p>)
@@ -97,7 +112,7 @@ export function BagianLaporan({ proyekId, peran, fokus, onBerubah }: { proyekId:
     <section className="kartu" ref={bagian}>
       <h2>Laporan</h2>
       {!daftar && !galat && <Memuat teks="Memuat laporan…" />}
-      {daftar?.length === 0 && <Kosong judul="Belum ada laporan">{tw ? 'Laporan bisa dibuat setelah ada temuan yang diterima.' : peran === 'pm' ? 'Laporan disusun Technical Writer setelah ada temuan yang diterima.' : 'Laporan muncul di sini setelah disetujui PM.'}</Kosong>}
+      {daftar?.length === 0 && <Kosong judul="Belum ada laporan">{tw ? 'Laporan bisa dibuat begitu Red Team mengirim temuan.' : peran === 'pm' ? 'Laporan disusun Technical Writer setelah Red Team mengirim temuan.' : 'Laporan muncul di sini setelah disetujui PM.'}</Kosong>}
       {tw && daftar && l?.status !== 'diajukan' && (
         <div className="generate">
           <label className="radio"><input type="checkbox" checked={tanpaAi} onChange={(e) => setTanpaAi(e.target.checked)} /> Susun tanpa AI</label>
@@ -115,7 +130,7 @@ export function BagianLaporan({ proyekId, peran, fokus, onBerubah }: { proyekId:
           <p className="kepala-laporan">Laporan {l.jenis}, versi {l.versi} <span className={`label ${l.status === 'disetujui' ? 'diterima' : l.status === 'dikembalikan' ? 'perlu_perbaikan' : ''}`}>{STATUS[l.status]}</span></p>
           {l.alasan_kembali && <p className="peringatan">Dikembalikan PM: {l.alasan_kembali}</p>}
           {l.masalah.length > 0 && <div className="peringatan"><strong>Belum bisa {l.status === 'diajukan' ? 'disetujui' : 'diajukan'}</strong><ul>{l.masalah.map((m) => <li key={m}>{m}</li>)}</ul></div>}
-          {l.temuan_belum_masuk.length > 0 && <p className="peringatan">Temuan diterima yang belum masuk laporan ini: {l.temuan_belum_masuk.map((i) => `#${i}`).join(', ')}.</p>}
+          {l.temuan_belum_masuk.length > 0 && <p className="peringatan">Temuan yang belum masuk laporan ini: {l.temuan_belum_masuk.map((i) => `#${i}`).join(', ')}.</p>}
           {l.status === 'disetujui' && <p><a href={`/api/laporan/${l.id}/pdf`} download>Unduh PDF</a></p>}
           {tw && (
             <p>

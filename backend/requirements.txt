@@ -12,6 +12,8 @@ anyio==4.16.0
     #   starlette
 click==8.5.1
     # via uvicorn
+cvss==3.6
+    # via -r requirements.in
 fastapi==0.168.5
     # via -r requirements.in
 fonttools==4.69.1

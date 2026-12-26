@@ -8,7 +8,8 @@ NAMA = {
     "items": "item scope", "nilai": "nilai", "deadline": "deadline", "method": "metode", "judul": "judul",
     "target": "target", "alasan": "alasan", "nama": "nama", "email": "email", "password": "password",
     "isi_markdown": "isi laporan", "periode_mulai": "periode mulai", "periode_selesai": "periode selesai",
-    "langkah": "langkah reproduksi", "klien_id": "klien", "file": "file", "severity": "severity",
+    "langkah": "langkah reproduksi", "klien_id": "klien", "file": "file", "severity": "severity", "cvss_vektor": "CVSS",
+    "saran": "saran perbaikan", "dampak": "dampak", "deskripsi": "deskripsi",
 }  # fmt: skip
 
 
