@@ -1,7 +1,19 @@
 import copy
 
 import pytest
-from bantuan import CONTOH, DRAF, ITEMS, buat_proyek, login, pasang_llm, upload
+from bantuan import (
+    CONTOH,
+    DRAF,
+    ITEMS,
+    TEMUAN,
+    buat_proyek,
+    buat_temuan,
+    login,
+    pasang_llm,
+    proyek_berjalan,
+    tim,
+    upload,
+)
 from openai import APIConnectionError
 import httpx2
 
@@ -19,12 +31,6 @@ def siapkan(c, monkeypatch, **proyek):
 
 def setujui(c, scope_id, **pilihan):
     return c.post(f"/api/scope/{scope_id}/setujui", json=pilihan)
-
-
-def tim(c, proyek_id, *peran):
-    calon = c.get(f"/api/proyek/{proyek_id}").json()["calon_anggota"]
-    r = c.post(f"/api/proyek/{proyek_id}/anggota", json={"pengguna_ids": [p["id"] for p in calon if p["peran"] in peran]})
-    assert r.status_code == 200
 
 
 def test_upload_mengisi_draf_dan_audit(klien_http, conn, monkeypatch):
@@ -135,30 +141,55 @@ def test_pm_tidak_bisa_jadi_anggota(klien_http):
     assert klien_http.post(f"/api/proyek/{proyek_id}/anggota", json={"pengguna_ids": [saya]}).status_code == 422
 
 
-def test_versi_baru_peringatan_dan_cek_ulang_temuan(klien_http, conn, monkeypatch):
-    proyek_id, v1 = siapkan(klien_http, monkeypatch)
-    tim(klien_http, proyek_id, "redteam")
-    assert setujui(klien_http, v1["id"]).status_code == 200
-    # Endpoint temuan baru ada di tahap 3, jadi datanya dimasukkan langsung.
-    ids = {}
-    for target, status in [("https://shop.contoh.test/a", "diterima"), ("https://api.contoh.test/b", "diterima"), ("https://api.contoh.test/c", "draft")]:
-        ids[target[-1]] = conn.execute(
-            "INSERT INTO temuan (proyek_id, judul, target, status, dibuat_oleh) VALUES (%s, 'x', %s, %s, 2) RETURNING id",
-            (proyek_id, target, status)).fetchone()["id"]
-    conn.commit()
+def test_versi_baru_peringatan_dan_cek_ulang_temuan(klien_http):
+    """Seluruhnya lewat API: temuan diterima, scope berubah, temuan ditandai, diperbaiki, lalu diterima lagi."""
+    c = klien_http
+    proyek_id = proyek_berjalan(c)
+    a = buat_temuan(c, proyek_id)["id"]
+    b = buat_temuan(c, proyek_id, judul="IDOR pesanan", target="https://api.contoh.test/pesanan")["id"]
+    k = buat_temuan(c, proyek_id, judul="CORS longgar", target="https://api.contoh.test/kirim")["id"]
+    d = buat_temuan(c, proyek_id, judul="Draft", target="https://api.contoh.test/x")["id"]
+    for t in (a, b, k):
+        assert c.post(f"/api/temuan/{t}/kirim").json()["temuan"]["status"] == "dikirim"
+    login(c, "tw")
+    for t in (a, b):
+        assert c.post(f"/api/temuan/{t}/terima").json()["status"] == "diterima"
 
+    login(c, "pm")
+    v1 = c.get(f"/api/proyek/{proyek_id}").json()["scope_berlaku"]
     baru = [i for i in ITEMS if "api" not in i["nilai"]]
-    r = klien_http.put(f"/api/scope/{v1['id']}", json={"method": "grey_box", "deadline": "2027-01-20", "items": baru}).json()
+    isi = {"method": "grey_box", "deadline": "2027-01-20", "items": baru}
+    r = c.put(f"/api/scope/{v1['id']}", json=isi).json()
     v2 = r["scope_menunggu"]
     assert (v2["nomor_versi"], r["scope_berlaku"]["id"], r["status"]) == (2, v1["id"], "berjalan")
-    assert klien_http.put(f"/api/scope/{v1['id']}", json={"items": baru}).status_code == 409
+    assert c.put(f"/api/scope/{v1['id']}", json=isi).status_code == 409
 
-    login(klien_http, "redteam")
-    detail = klien_http.get(f"/api/proyek/{proyek_id}").json()
+    # Selama menunggu: peringatan muncul, versi lama tetap dipakai, temuan tidak berubah.
+    login(c, "redteam")
+    detail = c.get(f"/api/proyek/{proyek_id}").json()
     assert detail["ada_scope_menunggu"] and detail["scope_berlaku"]["items"] == ITEMS
+    assert not any(t["di_luar_scope"] for t in c.get(f"/api/proyek/{proyek_id}/temuan").json())
+    buat_temuan(c, proyek_id, judul="Masih boleh", target="https://api.contoh.test/y")
 
-    login(klien_http, "pm")
-    r = setujui(klien_http, v2["id"]).json()
-    assert r["scope_berlaku"]["id"] == v2["id"] and not r["ada_scope_menunggu"]
-    hasil = {b["id"]: (b["di_luar_scope"], b["status"]) for b in conn.execute("SELECT * FROM temuan WHERE proyek_id = %s", (proyek_id,))}
-    assert hasil == {ids["a"]: (False, "diterima"), ids["b"]: (True, "perlu_perbaikan"), ids["c"]: (True, "draft")}
+    login(c, "pm")
+    assert not setujui(c, v2["id"]).json()["ada_scope_menunggu"]
+    login(c, "redteam")
+    hasil = {t["id"]: t for t in c.get(f"/api/proyek/{proyek_id}/temuan").json()}
+    assert {i: (hasil[i]["di_luar_scope"], hasil[i]["status"]) for i in (a, b, k, d)} == {
+        a: (False, "diterima"),
+        b: (True, "perlu_perbaikan"),
+        k: (True, "perlu_perbaikan"),
+        d: (True, "draft"),
+    }
+    assert hasil[b]["penolakan_scope"]["scope_versi"] == 2 and hasil[a]["penolakan_scope"] is None
+
+    # Yang ditandai tidak bisa dikirim atau diterima sebelum targetnya diperbaiki.
+    assert c.post(f"/api/temuan/{b}/kirim").status_code == 422
+    login(c, "tw")
+    assert c.post(f"/api/temuan/{b}/terima").status_code == 422
+    login(c, "redteam")
+    r = c.put(f"/api/temuan/{b}", json={**TEMUAN, "judul": "IDOR pesanan", "target": "https://shop.contoh.test/pesanan"})
+    assert r.json()["di_luar_scope"] is False
+    assert c.post(f"/api/temuan/{b}/kirim").status_code == 200
+    login(c, "tw")
+    assert c.post(f"/api/temuan/{b}/terima").json()["status"] == "diterima"

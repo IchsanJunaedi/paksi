@@ -89,7 +89,7 @@ export default function App() {
             <button onClick={keluar}>Keluar</button>
           </header>
           <main>
-            {proyekId ? <HalamanProyek key={proyekId} id={proyekId} pm={pengguna.peran === 'pm'} /> : <DaftarProyek pm={pengguna.peran === 'pm'} />}
+            {proyekId ? <HalamanProyek key={proyekId} id={proyekId} peran={pengguna.peran} /> : <DaftarProyek pm={pengguna.peran === 'pm'} />}
           </main>
         </>
       )}

@@ -52,3 +52,15 @@ fieldset { margin: 0 0 1rem; border: 1px solid #d5dae1; border-radius: 6px; }
 .radio input { width: auto; }
 .peringatan { margin: 0 0 1rem; padding: 0.6rem 0.75rem; color: #6b4500; background: #fff4d6; border-radius: 6px; }
 .info { margin: 0; padding: 0.6rem 0.75rem; color: #14532d; background: #e6f6ec; border-radius: 6px; }
+textarea { font: inherit; width: 100%; padding: 0.6rem; border: 1px solid #8b95a3; border-radius: 6px; resize: vertical; }
+.temuan { margin-bottom: 0.75rem; padding: 0.75rem; border: 1px solid #d5dae1; border-radius: 6px; }
+.temuan[open] > summary { margin-bottom: 0.75rem; }
+.temuan > .galat { margin-bottom: 1rem; }
+.galat p { margin: 0.25rem 0 0; }
+.label { display: inline-block; padding: 0.1rem 0.5rem; font-size: 0.8rem; background: #e6eaef; border-radius: 4px; }
+.label.diterima { color: #14532d; background: #e6f6ec; }
+.label.perlu_perbaikan { color: #6b4500; background: #fff4d6; }
+.isi { margin: 0 0 1rem; }
+.isi dt { font-size: 0.85rem; color: #55606e; }
+.isi dd { margin: 0 0 0.5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.terima, .temuan .aksi { margin-top: 1rem; }

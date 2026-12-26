@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 
 AKAR_REPO = Path(__file__).resolve().parents[2]
 load_dotenv(AKAR_REPO / ".env")
+FOLDER_UPLOAD = AKAR_REPO / "uploads"
 
 
 def wajib(nama: str) -> str:

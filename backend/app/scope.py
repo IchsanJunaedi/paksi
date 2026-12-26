@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from app.agen_scope import IsiScope, baca_scope_dengan_ai, simpan_isi
+from app.aturan_temuan import kunci_proyek
 from app.db import catat_audit
 from app.keamanan import Koneksi
 from app.pencocokan import cek_target
@@ -19,11 +20,6 @@ class Persetujuan(BaseModel):
 
     method_dari: Literal["proyek", "scope"] | None = None
     deadline_dari: Literal["proyek", "scope"] | None = None
-
-
-def _kunci_proyek(conn: psycopg.Connection, proyek_id: int) -> None:
-    """Perubahan versi scope pada satu proyek berjalan bergantian."""
-    conn.execute("SELECT 1 FROM proyek WHERE id = %s FOR UPDATE", (proyek_id,))
 
 
 def _versi_baru(conn: psycopg.Connection, proyek_id: int, file_asli: str) -> int:
@@ -41,7 +37,7 @@ def _ambil_versi_terkunci(conn: psycopg.Connection, scope_id: int, pm: dict) -> 
     baris = conn.execute("SELECT proyek_id FROM scope_versi WHERE id = %s", (scope_id,)).fetchone()
     if baris is None:
         raise HTTPException(404, "Scope tidak ditemukan.")
-    _kunci_proyek(conn, baris["proyek_id"])
+    kunci_proyek(conn, baris["proyek_id"])
     versi = ambil_scope(conn, baris["proyek_id"], False) or ambil_scope(conn, baris["proyek_id"], True)
     if versi["id"] != scope_id:
         raise HTTPException(409, "Ada versi scope yang lebih baru. Muat ulang halaman.")
@@ -63,7 +59,7 @@ def upload_scope(proyek_id: int, file: UploadFile, conn: Koneksi, pm: PM):
     if not isi.strip() or "\x00" in isi:
         raise HTTPException(422, "File scope kosong atau bukan teks.")
 
-    _kunci_proyek(conn, proyek_id)
+    kunci_proyek(conn, proyek_id)
     versi_id = _versi_baru(conn, proyek_id, isi)
     conn.execute("UPDATE proyek SET status = 'menunggu_scope' WHERE id = %s AND status = 'draft'", (proyek_id,))
     catat_audit(conn, f"pengguna:{pm['id']}", "upload_scope", f"scope_versi:{versi_id}", {"file": file.filename})

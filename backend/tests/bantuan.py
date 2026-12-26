@@ -67,3 +67,48 @@ def pasang_llm(monkeypatch, *giliran):
     palsu = LLMPalsu(giliran)
     monkeypatch.setattr("app.agen.klien_llm", lambda: palsu)
     return palsu
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"dummy"
+TEMUAN = {
+    "judul": "Stored XSS di kolom ulasan produk",
+    "target": "https://shop.contoh.test/produk/ulasan",
+    "deskripsi": "Isi ulasan ditampilkan tanpa encoding sehingga script tersimpan dan berjalan di browser pengunjung lain.",
+    "langkah": "1. Login sebagai pembeli. 2. Buka halaman produk lalu tulis ulasan <script>alert(1)</script>. "
+    "3. Buka halaman produk dari akun lain. 4. Kotak alert muncul.",
+    "dampak": "Penyerang bisa menjalankan aksi atas nama pengunjung.",
+    "severity": "high",
+}
+
+
+def tim(c, proyek_id, *peran):
+    """Dijalankan sebagai PM."""
+    calon = c.get(f"/api/proyek/{proyek_id}").json()["calon_anggota"]
+    ids = [p["id"] for p in calon if p["peran"] in peran]
+    assert c.post(f"/api/proyek/{proyek_id}/anggota", json={"pengguna_ids": ids}).status_code == 200
+
+
+def proyek_berjalan(c):
+    """Proyek dengan scope contoh yang sudah disetujui dan tim lengkap, semuanya lewat API. Berakhir login redteam."""
+    proyek_id = buat_proyek(c)
+    kosong = c.post(f"/api/proyek/{proyek_id}/scope", files={"file": ("s.md", "Scope diisi manual", "text/markdown")})
+    scope_id = kosong.json()["proyek"]["scope_menunggu"]["id"]
+    isi = {k: v for k, v in DRAF.items() if not k.endswith("_kutipan")}
+    assert c.put(f"/api/scope/{scope_id}", json=isi).status_code == 200
+    assert c.post(f"/api/scope/{scope_id}/setujui", json={}).status_code == 200
+    tim(c, proyek_id, "redteam", "tw")
+    login(c, "redteam")
+    return proyek_id
+
+
+def buat_temuan(c, proyek_id, evidence=True, **ubah):
+    r = c.post(f"/api/proyek/{proyek_id}/temuan", json={**TEMUAN, **ubah})
+    assert r.status_code == 201, r.text
+    if evidence:
+        r = tambah_evidence(c, r.json()["id"], keterangan="Tangkapan layar alert muncul di akun lain")
+        assert r.status_code == 201, r.text
+    return r.json()
+
+
+def tambah_evidence(c, temuan_id, nama="bukti.png", isi=PNG, keterangan=""):
+    return c.post(f"/api/temuan/{temuan_id}/evidence", files={"file": (nama, isi)}, data={"keterangan": keterangan})

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react'
-import { api, type DetailProyek, type IsiScope, type ItemScope, type Method, type Scope } from './api'
+import { api, type DetailProyek, type IsiScope, type ItemScope, type Method, type Peran, type Scope } from './api'
+import { DaftarTemuan } from './Temuan'
 import { NAMA_METHOD, NAMA_PERAN, NAMA_STATUS, pesanGalat, tanggal } from './umum'
 
 type Jalankan = (aksi: () => Promise<DetailProyek>, sukses?: string) => Promise<boolean>
@@ -166,7 +167,8 @@ function Tim({ proyek, sibuk, jalankan }: { proyek: DetailProyek; sibuk: boolean
   )
 }
 
-export function HalamanProyek({ id, pm }: { id: number; pm: boolean }) {
+export function HalamanProyek({ id, peran }: { id: number; peran: Peran }) {
+  const pm = peran === 'pm'
   const [proyek, setProyek] = useState<DetailProyek>()
   const [galat, setGalat] = useState('')
   const [info, setInfo] = useState('')
@@ -259,6 +261,7 @@ export function HalamanProyek({ id, pm }: { id: number; pm: boolean }) {
           {pm && !menunggu && <button className="sekunder" onClick={() => setMengubah(!mengubah)}>{mengubah ? 'Batal' : 'Ubah scope'}</button>}
         </section>
       ) : !menunggu && !proyek.ada_scope_menunggu && <p>Belum ada scope.</p>}
+      {berlaku && <DaftarTemuan key={berlaku.id} proyekId={id} peran={peran} scope={berlaku} />}
       <Tim proyek={proyek} sibuk={sibuk} jalankan={jalankan} />
     </>
   )

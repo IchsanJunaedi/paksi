@@ -40,11 +40,33 @@ export type DetailProyek = Proyek & {
   calon_anggota?: Anggota[]
 }
 
+export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info'
+export type PenolakanScope = { pesan: string; aturan: ItemScope[]; scope_versi: number | null }
+export type IsiTemuan = {
+  judul: string
+  target: string
+  deskripsi: string
+  langkah: string
+  dampak: string
+  severity: Severity | null
+}
+export type Temuan = IsiTemuan & {
+  id: number
+  status: 'draft' | 'dikirim' | 'perlu_perbaikan' | 'diterima'
+  di_luar_scope: boolean
+  penolakan_scope: PenolakanScope | null
+  pembuat: string
+  evidence: { id: number; nama_file: string; keterangan: string }[]
+  komentar: { id: number; penulis: string; isi: string; dibuat_pada: string }[]
+}
+
 export class GalatApi extends Error {
   status: number
-  constructor(status: number, pesan: string) {
+  penolakan?: PenolakanScope
+  constructor(status: number, pesan: string, penolakan?: PenolakanScope) {
     super(pesan)
     this.status = status
+    this.penolakan = penolakan
   }
 }
 
@@ -62,6 +84,7 @@ export async function api<T>(jalur: string, metode = 'GET', data?: unknown): Pro
   if (!r.ok) {
     const isi = await r.json().catch(() => null)
     const detail = isi?.detail
+    if (typeof detail?.pesan === 'string') throw new GalatApi(r.status, detail.pesan, detail)
     const pesan = Array.isArray(detail)
       ? detail.map((d: { msg: string }) => d.msg.replace('Value error, ', '')).join(' ')
       : detail

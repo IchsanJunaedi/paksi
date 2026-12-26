@@ -22,7 +22,7 @@
 - POST /api/proyek/{id}/scope (upload .md) ; PUT /api/scope/{id} ; POST /api/scope/{id}/setujui
 - GET, POST /api/proyek/{id}/temuan ; PUT /api/temuan/{id} ; POST /api/temuan/{id}/kirim
 - POST /api/temuan/{id}/evidence ; GET /api/evidence/{id} (wajib cek akses)
-- POST /api/temuan/{id}/kembalikan
+- POST /api/temuan/{id}/kembalikan ; POST /api/temuan/{id}/terima (khusus TW, pemeriksaan manual)
 - POST /api/proyek/{id}/laporan/generate ; PUT /api/laporan/{id}
 - POST /api/laporan/{id}/ajukan ; POST /api/laporan/{id}/setujui ; POST /api/laporan/{id}/kembalikan
 - GET /api/laporan/{id}/pdf

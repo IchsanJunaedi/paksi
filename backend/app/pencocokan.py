@@ -107,12 +107,23 @@ def _cocok(target: str, item: dict) -> bool:
     return _di_bawah(t.path, i.path)
 
 
-def cek_target(target: str, items: list[dict]) -> tuple[bool, str]:
-    """(boleh, alasan). Larangan diperiksa lebih dulu."""
+def cek_target(target: str, items: list[dict]) -> tuple[bool, str, list[dict]]:
+    """(boleh, alasan, aturan scope yang menentukan). Larangan diperiksa lebih dulu."""
     for item in items:
         if item["jenis"] == "dilarang" and _cocok(target, item):
-            return False, f"Target termasuk daftar larangan: {item['nilai']}"
-    for item in items:
-        if item["jenis"] == "in_scope" and _cocok(target, item):
-            return True, f"Target cocok dengan scope: {item['nilai']}"
-    return False, "Target tidak ada di daftar in-scope."
+            return False, f"Target termasuk daftar larangan: {item['nilai']}.", [item]
+    in_scope = [i for i in items if i["jenis"] == "in_scope"]
+    for item in in_scope:
+        if _cocok(target, item):
+            return True, f"Target cocok dengan scope: {item['nilai']}.", [item]
+
+    t = urai(target)
+    if t:
+        alamat = [(i, urai(i["nilai"].removeprefix("*."))) for i in in_scope if i["tipe"] in ("url", "domain")]
+        sama = [i for i, a in alamat if a and a.host == t.host]
+        if sama:
+            return False, "Host ada di scope, tetapi skema, port, path, atau pola domainnya tidak sesuai.", sama
+        induk = [i for i, a in alamat if a and t.host.endswith("." + a.host)]
+        if induk:
+            return False, "Subdomain tidak otomatis ikut scope, kecuali ditulis sebagai *.domain.", induk
+    return False, "Target tidak ada di daftar yang boleh diuji.", in_scope

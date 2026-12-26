@@ -25,6 +25,10 @@
 - Setelah versi scope baru disetujui, semua temuan proyek dicek ulang. Yang menjadi di luar scope ditandai dan tidak masuk laporan sebelum diperbaiki.
 - Hanya PM yang bisa menyetujui scope dan laporan.
 - Temuan tanpa evidence tidak bisa diterima.
+- Semua Red Team di proyek boleh mengubah temuan, bukan hanya pembuatnya. Temuan berstatus dikirim terkunci selama diperiksa.
+- Kalau temuan berstatus diterima diubah (isi, target, severity, atau evidence), statusnya turun ke perlu_perbaikan dan harus dikirim serta diperiksa ulang.
+- Kalau AI gagal, TW memeriksa manual: menerima atau mengembalikan. TW juga bisa menerima temuan yang dikembalikan AI. Aturan kode tetap berlaku.
+- Evidence hanya PNG, JPG, PDF, atau TXT, maksimal 5 MB per file dan 10 file per temuan. Hanya anggota proyek dan PM yang bisa mengunduhnya.
 - Laporan hanya memuat temuan berstatus diterima dan tidak ditandai di luar scope.
 - Red Team dan TW hanya melihat proyek yang di-assign kepadanya. PM melihat semua proyek.
 - PDF hanya bisa diunduh setelah laporan disetujui.
