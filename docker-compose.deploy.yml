@@ -1,0 +1,41 @@
+# Untuk server: docker compose -f docker-compose.deploy.yml up -d --build
+# Harus dibuka lewat HTTPS, misalnya di belakang Caddy atau proxy bawaan penyedia server.
+name: paksi-deploy
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://paksi:${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD}@db:5432/paksi
+      SESSION_SECRET: ${SESSION_SECRET:?isi SESSION_SECRET}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:?isi DEMO_PASSWORD}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      AI_BATAS_HARIAN: ${AI_BATAS_HARIAN:-200}
+      MODE_DEMO: ${MODE_DEMO:-false}
+      COOKIE_SECURE: "true"
+    ports:
+      - "127.0.0.1:${PORT_APP:-8080}:8000"
+    volumes:
+      - uploads:/app/uploads
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: paksi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD}
+      POSTGRES_DB: paksi
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U paksi -d paksi"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  db:
+  uploads:

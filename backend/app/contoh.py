@@ -20,6 +20,7 @@ from app.markdown_laporan import FOLDER_FONT
 from app.proyek import Anggota, KlienBaru, ProyekBaru, ambil_proyek, ambil_scope, atur_anggota, buat_klien, buat_proyek
 from app.scope import Persetujuan, setujui_scope, versi_baru
 from app.susun_laporan import kosong
+from app.retest import catat_retest
 from app.temuan import IsiTemuan, buat_temuan, tambah_evidence
 
 
@@ -83,6 +84,7 @@ UNGGAH = {
 ISIAN_TW = {
     "kategori OWASP Top 10": "Kontrol akses dan autentikasi",
     "lokasi pengujian": "Jarak jauh",
+    "lokasi retest": "Jarak jauh",
     "standar pengujian yang dipakai": "OWASP Web Security Testing Guide",
     "tautan atau nama acuan": "- OWASP Web Security Testing Guide",
 }
@@ -134,14 +136,14 @@ def isi_contoh(conn: psycopg.Connection) -> bool:
             kembalikan(conn, tid, alasan, ["dikirim"], None)
             catat_audit(conn, "ai", "tool:minta_perbaikan", f"temuan:{tid}", {"berhasil": True, "hasil": alasan})
 
-    def laporan(pid: int, ringkasan: str, kesimpulan: str, tindakan: dict[str, tuple[str, str]]) -> int:
-        daftar = temuan_terkirim(conn, pid)
+    def laporan(pid: int, ringkasan: str, kesimpulan: str, tindakan: dict[str, tuple[str, str]], jenis: str = "pretest") -> int:
+        daftar = temuan_terkirim(conn, pid, jenis)
         narasi = {
             "ringkasan": ringkasan,
             "kesimpulan": kesimpulan,
             "rekomendasi": {t["id"]: {"tindakan": [tindakan[t["judul"]][0]], "singkat": tindakan[t["judul"]][1]} for t in daftar},
         }
-        lid = simpan_laporan(conn, ambil_proyek(conn, pid, pm), ambil_scope(conn, pid, True), daftar, narasi)
+        lid = simpan_laporan(conn, ambil_proyek(conn, pid, pm), ambil_scope(conn, pid, True), daftar, narasi, jenis)
         catat_audit(conn, "ai", "tool:simpan_draf_laporan", f"proyek:{pid}", {"berhasil": True, "hasil": "Draf tersimpan."})
         catat_audit(conn, f"pengguna:{tw['id']}", "generate_laporan", f"laporan:{lid}")
         # Bagian yang di aplikasi diisi TW dengan tangan.
@@ -186,15 +188,33 @@ def isi_contoh(conn: psycopg.Connection) -> bool:
               "items": [*_url("https://pasien.contoh.test"), dos]})  # fmt: skip
     temuan(p, LOGIN)
     temuan(p, SESI)
+    tindakan = {
+        LOGIN["judul"]: ("Batasi percobaan login per akun dan per alamat IP.", "Batasi percobaan login."),
+        SESI["judul"]: ("Hapus sesi di server saat pengguna logout.", "Matikan sesi saat logout."),
+    }
     lid = laporan(
         p,
         "Pengujian portal pasien menemukan dua kelemahan: satu berisiko sedang dan satu berisiko rendah. Yang perlu "
         "didahulukan adalah membatasi percobaan login supaya akun pasien tidak mudah ditebak.",
         "Saat pretest, akun pasien masih bisa ditebak lewat percobaan berulang. Setelah perbaikan, lakukan retest.",
-        {
-            LOGIN["judul"]: ("Batasi percobaan login per akun dan per alamat IP.", "Batasi percobaan login."),
-            SESI["judul"]: ("Hapus sesi di server saat pengguna logout.", "Matikan sesi saat logout."),
-        },
+        tindakan,
+    )
+    setujui_laporan(lid, conn, pm)
+    retest = {
+        LOGIN["judul"]: ("diperbaiki", "Setelah 5 password salah, akun terkunci 15 menit. Password yang benar ikut ditolak."),
+        SESI["judul"]: ("sebagian", "Cookie lama ditolak di halaman utama, tetapi masih bisa membuka halaman profil."),
+    }
+    for t in temuan_terkirim(conn, p):
+        hasil, catatan = retest[t["judul"]]
+        gambar = _gambar(t["target"], [f"Retest: {t['judul']}", catatan[:80]])
+        catat_retest(t["id"], hasil, catatan, [UploadFile(BytesIO(gambar), filename="retest.png")], conn, rt)
+    lid = laporan(
+        p,
+        "Retest portal pasien menunjukkan satu dari dua kelemahan sudah diperbaiki. Yang tersisa berisiko rendah: sesi "
+        "belum sepenuhnya berakhir setelah logout.",
+        "Percobaan login sekarang sudah dibatasi. Satu temuan berisiko rendah masih terbuka dan perlu diselesaikan.",
+        tindakan,
+        "final",
     )
     setujui_laporan(lid, conn, pm)
 

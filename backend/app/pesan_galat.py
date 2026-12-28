@@ -9,7 +9,7 @@ NAMA = {
     "target": "target", "alasan": "alasan", "nama": "nama", "email": "email", "password": "password",
     "isi_markdown": "isi laporan", "periode_mulai": "periode mulai", "periode_selesai": "periode selesai",
     "langkah": "langkah reproduksi", "klien_id": "klien", "file": "file", "severity": "severity", "cvss_vektor": "CVSS",
-    "saran": "saran perbaikan", "dampak": "dampak", "deskripsi": "deskripsi",
+    "saran": "saran perbaikan", "hasil": "hasil retest", "catatan": "catatan", "isi": "komentar", "dampak": "dampak", "deskripsi": "deskripsi",
 }  # fmt: skip
 
 

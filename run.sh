@@ -50,7 +50,7 @@ grep -Eq '^LLM_API_KEY=.+' .env || echo "Peringatan: LLM_API_KEY kosong. Fitur A
 command -v docker >/dev/null || gagal "Docker belum terpasang." "Pasang Docker Desktop, lalu jalankan lagi ./run.sh"
 docker info >/dev/null 2>&1 || gagal "Docker belum menyala." "Buka Docker Desktop, tunggu sampai siap, lalu jalankan lagi ./run.sh"
 
-[ -x "$PY" ] && "$PY" -c 'import fastapi, uvicorn, psycopg, openai, multipart' 2>/dev/null ||
+[ -x "$PY" ] && "$PY" -c 'import fastapi, uvicorn, psycopg, openai, multipart, fpdf, docx, PIL, cvss' 2>/dev/null ||
   gagal "Dependensi backend belum terpasang." "python3.11 -m venv backend/.venv" "backend/.venv/bin/python -m pip install -r backend/requirements.txt"
 command -v node >/dev/null || gagal "Node.js belum terpasang."
 [ -x frontend/node_modules/.bin/vite ] || gagal "Dependensi frontend belum terpasang." "cd frontend && npm install"

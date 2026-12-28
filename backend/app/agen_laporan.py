@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from app.agen import GalatTool, Tool, jalankan_agen
 from app.aturan_temuan import AturanDilanggar, kembalikan
-from app.susun_laporan import NAMA_METHOD, hitung_severity, tanggal
+from app.susun_laporan import NAMA_HASIL, NAMA_METHOD, hitung_severity, tanggal, terbuka
 
 log = logging.getLogger(__name__)
 
@@ -41,13 +41,22 @@ class Kembalikan(BaseModel):
     alasan: str = Field(min_length=5, max_length=2000)
 
 
-SISTEM = """Kamu membantu Technical Writer menyusun laporan pretest dari temuan pentest yang sudah dikirim Red Team.
+KESIMPULAN = {
+    "pretest": "kondisi saat pretest dan langkah berikutnya: perbaikan oleh klien, lalu retest",
+    "retest": "perubahan dari pretest ke retest, temuan yang masih terbuka, dan langkah berikutnya",
+    "final": "kondisi akhir, temuan yang masih terbuka kalau ada, dan saran pemeliharaan",
+}
+ATURAN_RETEST = """
+- Laporan ini memuat hasil retest di tiap temuan (kunci retest). Sebutkan berapa yang sudah diperbaiki dan berapa yang
+  masih terbuka, sesuai jumlah_per_hasil_retest. Temuan tanpa hasil retest berarti belum diuji ulang dan masih terbuka;
+  jangan sebut sudah diperbaiki. Hasil sebagian atau belum juga masih terbuka."""
+SISTEM = """Kamu membantu Technical Writer menyusun laporan {jenis} dari temuan pentest yang sudah dikirim Red Team.
 Tabel, ruang lingkup, dan detail temuan disusun oleh aplikasi. Tugasmu hanya tiga bagian:
 - ringkasan_eksekutif: 2-4 kalimat untuk pembaca non-teknis. Apa yang diuji, jumlah temuan, risiko terpenting,
   tindakan paling mendesak. Hindari istilah teknis.
 - rekomendasi: untuk SETIAP temuan, tindakan perbaikan spesifik dan satu tindakan_singkat.
   Kalau temuan punya saran dari Red Team, isinya harus sejalan dengan saran itu.
-- kesimpulan: 2-3 kalimat tentang kondisi saat pretest dan langkah berikutnya: perbaikan oleh klien, lalu retest.
+- kesimpulan: 2-3 kalimat tentang {kesimpulan}.
 
 Cara kerja: baca_proyek dan daftar_temuan_diterima, lalu baca_temuan untuk semua id sekaligus, lalu simpan_draf_laporan.
 Kalau ditolak, perbaiki dan simpan lagi. Langkahmu maksimal 8.
@@ -85,7 +94,7 @@ def _periksa_fakta(draf: DrafLaporan, sumber: str, ids: list[int]) -> None:
 
 
 def susun_narasi(
-    conn: psycopg.Connection, proyek: dict, scope: dict, temuan: list[dict]
+    conn: psycopg.Connection, proyek: dict, scope: dict, temuan: list[dict], jenis: str = "pretest"
 ) -> tuple[dict | None, int | None]:
     """(narasi, id temuan yang dikembalikan AI). Dua-duanya None kalau AI gagal."""
     per_id = {t["id"]: t for t in temuan}
@@ -100,6 +109,14 @@ def susun_narasi(
         "jumlah_temuan": len(temuan),
         "jumlah_per_severity": jumlah,
     }
+    sistem = SISTEM.replace("{jenis}", jenis).replace("{kesimpulan}", KESIMPULAN[jenis])
+    if jenis != "pretest":
+        sistem += ATURAN_RETEST
+        info["jumlah_per_hasil_retest"] = {
+            **{nama: sum((t["retest"] or {}).get("hasil") == k for t in temuan) for k, nama in NAMA_HASIL.items()},
+            "Belum diuji ulang": sum(t["retest"] is None for t in temuan),
+        }
+        info["jumlah_masih_terbuka"] = sum(terbuka(t) for t in temuan)
     sumber = json.dumps([info, temuan], ensure_ascii=False)
     hasil: dict = {}
 
@@ -163,7 +180,7 @@ def susun_narasi(
               "required": ["temuan_id", "alasan"]}, minta),
     ]
     try:
-        jalankan_agen(conn, SISTEM, "Susun draf laporan pretest untuk proyek ini.", tools,
+        jalankan_agen(conn, sistem, f"Susun draf laporan {jenis} untuk proyek ini.", tools,
                       f"proyek:{proyek['id']}", sudah_selesai=lambda: bool(hasil))
     except (OpenAIError, RuntimeError) as e:
         log.warning("Agen laporan gagal: %s", type(e).__name__)

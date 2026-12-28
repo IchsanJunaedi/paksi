@@ -3,6 +3,12 @@ import { api, type Laporan, type Peran } from './api'
 import { GagalMuat, Kosong, Memuat } from './komponen'
 import { NAMA_SEVERITY, pesanGalat } from './umum'
 
+type Jenis = Laporan['jenis']
+const JENIS: [Jenis, string, string][] = [
+  ['pretest', 'Pretest', 'Temuan awal sebelum diperbaiki klien.'],
+  ['retest', 'Retest', 'Hasil uji ulang sejauh ini. Butuh minimal satu hasil retest dari Red Team.'],
+  ['final', 'Final', 'Kondisi akhir. Bisa dibuat setelah pretest, setelah retest, atau langsung.'],
+]
 const STATUS: Record<Laporan['status'], string> = { draf: 'Draf', diajukan: 'Menunggu PM', dikembalikan: 'Dikembalikan', disetujui: 'Disetujui' }
 
 const polos = (t: string) => t.replace(/\\([\\*#|!])/g, '$1')
@@ -64,6 +70,7 @@ export function BagianLaporan({ proyekId, peran, fokus, onBerubah }: { proyekId:
   const [info, setInfo] = useState('')
   const [sibuk, setSibuk] = useState('')
   const [tanpaAi, setTanpaAi] = useState(false)
+  const [dipilih, setDipilih] = useState<Jenis>()
   const [suntingan, setSuntingan] = useState<string | null>(null)
   const [alasan, setAlasan] = useState('')
 
@@ -72,6 +79,9 @@ export function BagianLaporan({ proyekId, peran, fokus, onBerubah }: { proyekId:
     api<Laporan[]>(`/proyek/${proyekId}/laporan`).then(setDaftar, (e) => setGalat(pesanGalat(e)))
   }, [proyekId])
 
+  // Setelah sebuah pretest disetujui, langkah yang wajar berikutnya adalah final.
+  const terbaru = daftar?.[0]
+  const jenis = dipilih ?? (!terbaru ? 'pretest' : terbaru.status === 'disetujui' ? 'final' : terbaru.jenis)
   const siap = !!daftar
   useEffect(() => { if (fokus && siap) bagian.current?.scrollIntoView() }, [fokus, siap])
 
@@ -95,7 +105,7 @@ export function BagianLaporan({ proyekId, peran, fokus, onBerubah }: { proyekId:
 
   const generate = () => jalankan(tanpaAi ? 'Menyusun laporan…' : 'AI sedang menyusun laporan. Biasanya kurang dari satu menit…', async () => {
     const r = await api<{ ai_pesan: string | null; temuan_dikembalikan: number | null; laporan: Laporan[] }>(
-      `/proyek/${proyekId}/laporan/generate`, 'POST', { jenis: 'pretest', pakai_ai: !tanpaAi })
+      `/proyek/${proyekId}/laporan/generate`, 'POST', { jenis, pakai_ai: !tanpaAi })
     setSuntingan(null)
     setInfo(r.temuan_dikembalikan ? `AI mengembalikan temuan #${r.temuan_dikembalikan} ke Red Team, jadi laporan belum dibuat. Alasannya ada di temuan itu.`
       : r.ai_pesan || tanpaAi ? `${r.ai_pesan ?? ''} Draf dibuat tanpa AI. Isi bagian bertanda [Diisi Technical Writer: …].`.trim()
@@ -115,9 +125,13 @@ export function BagianLaporan({ proyekId, peran, fokus, onBerubah }: { proyekId:
       {daftar?.length === 0 && <Kosong judul="Belum ada laporan">{tw ? 'Laporan bisa dibuat begitu Red Team mengirim temuan.' : peran === 'pm' ? 'Laporan disusun Technical Writer setelah Red Team mengirim temuan.' : 'Laporan muncul di sini setelah disetujui PM.'}</Kosong>}
       {tw && daftar && l?.status !== 'diajukan' && (
         <div className="generate">
+          <label>Jenis laporan
+            <select value={jenis} onChange={(e) => setDipilih(e.target.value as Jenis)}>{JENIS.map(([k, nama]) => <option key={k} value={k}>{nama}</option>)}</select>
+          </label>
+          <p className="keterangan">{JENIS.find(([k]) => k === jenis)?.[2]}</p>
           <label className="radio"><input type="checkbox" checked={tanpaAi} onChange={(e) => setTanpaAi(e.target.checked)} /> Susun tanpa AI</label>
-          <button disabled={!!sibuk || suntingan !== null} onClick={generate}>{l ? 'Buat versi baru' : 'Buat draf laporan pretest'}</button>
-          {l && l.status !== 'disetujui' && <p>Versi baru disusun dari temuan terbaru. Editan di versi {l.versi} tidak ikut terbawa.</p>}
+          <button disabled={!!sibuk || suntingan !== null} onClick={generate}>{l?.jenis === jenis ? 'Buat versi baru' : `Buat draf laporan ${jenis}`}</button>
+          {l && l.status !== 'disetujui' && <p>Disusun dari temuan terbaru. Editan di laporan {l.jenis} versi {l.versi} tidak ikut terbawa, dan draf itu tidak bisa dilanjutkan lagi.</p>}
         </div>
       )}
       <div aria-live="polite">
@@ -169,7 +183,7 @@ export function BagianLaporan({ proyekId, peran, fokus, onBerubah }: { proyekId:
       )}
       {daftar?.slice(1).some((x) => x.status === 'disetujui') && (
         <>
-          <h3>Versi lama yang disetujui</h3>
+          <h3>Laporan lain yang disetujui</h3>
           <ul>{daftar.slice(1).filter((x) => x.status === 'disetujui').map((x) => <li key={x.id}><a href={`/api/laporan/${x.id}/pdf`} download>Laporan {x.jenis} versi {x.versi} (PDF)</a></li>)}</ul>
         </>
       )}

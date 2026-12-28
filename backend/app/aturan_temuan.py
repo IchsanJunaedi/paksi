@@ -17,6 +17,11 @@ def kunci_proyek(conn: psycopg.Connection, proyek_id: int) -> None:
     conn.execute("SELECT 1 FROM proyek WHERE id = %s FOR UPDATE", (proyek_id,))
 
 
+def buka_lagi_proyek(conn: psycopg.Connection, proyek_id: int) -> None:
+    """Ada temuan atau hasil retest baru setelah laporan disetujui, jadi masih ada laporan yang harus dibuat."""
+    conn.execute("UPDATE proyek SET status = 'berjalan' WHERE id = %s AND status = 'selesai'", (proyek_id,))
+
+
 def pastikan_target_boleh(conn: psycopg.Connection, proyek_id: int, target: str) -> None:
     scope = ambil_scope(conn, proyek_id, disetujui=True)
     if scope is None:
@@ -33,7 +38,7 @@ def terima(conn: psycopg.Connection, temuan_id: int, dari_status: list[str]) -> 
     if t["status"] not in dari_status:
         raise AturanDilanggar(f"Temuan berstatus {t['status']} tidak bisa diterima.")
     pastikan_target_boleh(conn, t["proyek_id"], t["target"])
-    if not conn.execute("SELECT 1 FROM evidence WHERE temuan_id = %s LIMIT 1", (temuan_id,)).fetchone():
+    if not conn.execute("SELECT 1 FROM evidence WHERE temuan_id = %s AND retest_id IS NULL LIMIT 1", (temuan_id,)).fetchone():
         raise AturanDilanggar("Temuan tanpa evidence tidak bisa diterima.")
     kosong = [k for k in ("deskripsi", "langkah", "severity") if not (t[k] or "").strip()]
     if kosong:

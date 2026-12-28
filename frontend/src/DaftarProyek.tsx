@@ -89,7 +89,7 @@ const MENDESAK = 7
 function tugas(p: RingkasProyek, peran: Peran): string[] {
   const t: string[] = []
   if (peran === 'pm') {
-    if (p.status === 'draft') t.push('Unggah scope')
+    if (p.status === 'draft') t.push('Isi scope')
     if (p.scope_menunggu) t.push('Periksa scope')
     if (p.status_laporan === 'diajukan') t.push('Periksa laporan')
   }
@@ -118,8 +118,8 @@ function BarisProyek({ p, peran }: { p: RingkasProyek; peran: Peran }) {
         <div><StatusProyek status={p.status} />{tugas(p, peran).length > 0 && <span className="tugas">{tugas(p, peran).join(', ')}</span>}</div>
         <Deadline p={p} />
         <div className="kemajuan">
-          <span>{p.temuan_total ? `${p.temuan_diterima} dari ${p.temuan_total} temuan diterima` : 'Belum ada temuan'}</span>
-          {p.temuan_total > 0 && <span className="batang" aria-hidden="true"><span style={{ width: `${(100 * p.temuan_diterima) / p.temuan_total}%` }} /></span>}
+          <span>{!p.temuan_total ? 'Belum ada temuan' : p.temuan_diuji_ulang ? `${p.temuan_closed} dari ${p.temuan_total} temuan sudah Closed` : `${p.temuan_diterima} dari ${p.temuan_total} temuan diterima`}</span>
+          {p.temuan_total > 0 && <span className="batang" aria-hidden="true"><span style={{ width: `${(100 * (p.temuan_diuji_ulang ? p.temuan_closed : p.temuan_diterima)) / p.temuan_total}%` }} /></span>}
         </div>
       </a>
     </li>
@@ -192,11 +192,13 @@ function AntreanLaporan({ proyek, pm }: { proyek: RingkasProyek[]; pm: boolean }
   const isi = proyek.flatMap((p): [RingkasProyek, string][] => {
     if (pm) return p.status_laporan === 'diajukan' ? [[p, 'Menunggu persetujuan Anda']] : []
     const n = p.temuan_belum_dilaporkan
-    const baru = n > 0 ? `, ${n} temuan baru belum masuk` : ''
+    const r = p.retest_belum_dilaporkan ?? 0
+    const belum = [n > 0 && `${n} temuan baru`, r > 0 && `${r} hasil retest`].filter(Boolean).join(' dan ')
+    const baru = belum ? `, ${belum} belum masuk` : ''
     if (p.status_laporan === 'dikembalikan') return [[p, `Dikembalikan PM, perlu diperbaiki${baru}`]]
     if (p.status_laporan === 'draf') return [[p, `Draf belum diajukan${baru}`]]
     if (p.status_laporan === null && n > 0) return [[p, `Bisa dibuat dari ${n} temuan yang dikirim`]]
-    if (p.status_laporan === 'disetujui' && n > 0) return [[p, `${n} temuan baru sejak laporan disetujui`]]
+    if (p.status_laporan === 'disetujui' && belum) return [[p, `${belum} sejak laporan disetujui`]]
     return []
   })
   return (

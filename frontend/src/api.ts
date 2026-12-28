@@ -42,6 +42,9 @@ export type RingkasProyek = Proyek & {
   /** Temuan terkirim yang belum ada di laporan terbaru. */
   temuan_belum_dilaporkan: number
   status_laporan: Laporan['status'] | null
+  temuan_diuji_ulang: number
+  temuan_closed: number
+  retest_belum_dilaporkan: number
   /** Jumlah target in-scope per tipe, dari scope yang sudah disetujui. */
   aset: Partial<Record<ItemScope['tipe'], number>>
 }
@@ -80,6 +83,9 @@ export type IsiTemuan = {
   cvss_vektor: string | null
   severity: Severity | null
 }
+export type Evidence = { id: number; nama_file: string; keterangan: string }
+export type HasilRetest = 'diperbaiki' | 'sebagian' | 'belum'
+export type Retest = { id: number; hasil: HasilRetest; catatan: string; penguji: string; dibuat_pada: string; evidence: Evidence[] }
 export type Temuan = IsiTemuan & {
   id: number
   cvss_skor: number | null
@@ -90,8 +96,10 @@ export type Temuan = IsiTemuan & {
   dibuat_oleh: number
   /** Isi saat ini sudah dikirim Red Team, jadi boleh dipakai TW di draf walau belum diterima. */
   terkirim: boolean
-  evidence: { id: number; nama_file: string; keterangan: string }[]
-  komentar: { id: number; penulis: string; isi: string; dibuat_pada: string }[]
+  evidence: Evidence[]
+  komentar: { id: number; penulis: string; peran: Peran | null; jenis: 'alasan' | 'balasan'; isi: string; dibuat_pada: string }[]
+  /** Terbaru dulu. */
+  retest: Retest[]
 }
 
 export type Laporan = {

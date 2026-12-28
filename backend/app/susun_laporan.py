@@ -1,4 +1,4 @@
-"""Susun Markdown laporan pretest mengikuti docs/template/laporan-pretest.md.
+"""Susun Markdown laporan pretest, retest, dan final mengikuti docs/template/.
 
 Kop dan kendali dokumen tidak disimpan di Markdown: datanya baru lengkap setelah disetujui, jadi disusun saat PDF dibuat.
 Teks dari pengguna dan AI selalu lewat aman() atau sel() supaya tidak bisa mengubah susunan laporan.
@@ -56,21 +56,54 @@ def hitung_severity(temuan: list[dict]) -> dict[str, int]:
     return {s: sum(t["severity"] == s for t in temuan) for s in SEVERITY}
 
 
+
 BELUM_DIISI = "Belum diisi Red Team."
+NAMA_HASIL = {"diperbaiki": "Diperbaiki", "sebagian": "Sebagian", "belum": "Belum diperbaiki"}
+
+
+def terbuka(t: dict) -> bool:
+    """Temuan baru dianggap selesai kalau retest terakhirnya menyatakan sudah diperbaiki."""
+    return not t.get("retest") or t["retest"]["hasil"] != "diperbaiki"
+
+
+def status_temuan(t: dict) -> str:
+    return "Open" if terbuka(t) else "Closed"
+
+
+def hasil_retest(t: dict) -> str:
+    return NAMA_HASIL[t["retest"]["hasil"]] if t.get("retest") else "Belum diuji ulang"
+
 
 def tingkat(t: dict) -> str:
     return t["severity"].capitalize() if t["severity"] else "Belum ditentukan"
 
 
-def _detail(n: int, t: dict, tindakan: list[str] | None, dikirim: date | None) -> str:
-    gambar, bukti = 0, []
-    for e in t["evidence"]:
+def _bukti(n: int, daftar: list[dict], gambar: int = 0) -> tuple[list[str], int]:
+    """(baris Markdown, nomor gambar terakhir)."""
+    bukti = []
+    for e in daftar:
         nama, keterangan = sel(e["nama_file"]), sel(e["keterangan"])
         if e["nama_file"].lower().endswith((".png", ".jpg", ".jpeg")):
             gambar += 1
             bukti += [f"![{nama}](evidence:{e['id']})", f"Gambar {n}.{gambar}. {keterangan or nama}"]
         else:
             bukti.append(f"- Lampiran: {nama}" + (f" ({keterangan})" if keterangan else ""))
+    return bukti, gambar
+
+
+def _detail(n: int, t: dict, tindakan: list[str] | None, dikirim: date | None, ditemukan: str | None) -> str:
+    """ditemukan: 'Pretest' atau 'Retest' kalau laporan ini punya acuan pretest."""
+    bukti, gambar = _bukti(n, t["evidence"])
+    if t.get("retest"):
+        r = t["retest"]
+        bukti_retest, _ = _bukti(n, r["evidence"], gambar)
+        verifikasi = [
+            f"**Hasil retest:** {hasil_retest(t)}, {tanggal(date.fromisoformat(r['tanggal']))}",
+            aman(r["catatan"]),
+            "\n".join(bukti_retest),
+        ]
+    else:
+        verifikasi = ["Belum diuji ulang."]
     if t["saran"]:
         rekomendasi = aman(t["saran"])
     else:
@@ -88,7 +121,8 @@ def _detail(n: int, t: dict, tindakan: list[str] | None, dikirim: date | None) -
                     ["Skor CVSS 4.0", skor],
                     ["Vektor CVSS", t["cvss_vektor"] or "Belum dihitung"],
                     ["Tanggal dilaporkan", tanggal(dikirim)],
-                    ["Status", "Open"],
+                    *([["Ditemukan saat", ditemukan]] if ditemukan else []),
+                    ["Status", status_temuan(t)],
                 ],
             ),
             "##### Deskripsi",
@@ -105,26 +139,74 @@ def _detail(n: int, t: dict, tindakan: list[str] | None, dikirim: date | None) -
             "##### Referensi",
             kosong("tautan atau nama acuan"),
             "##### Verifikasi",
-            "Belum diuji ulang.",
+            *[v for v in verifikasi if v],
         ]
     )
 
 
 def _aspek(temuan: list[dict], metrik: str) -> str:
-    """Temuan yang berdampak pada satu aspek CIA, dibaca dari vektor CVSS."""
-    if any(not t["cvss_vektor"] for t in temuan):
+    """Temuan terbuka yang berdampak pada satu aspek CIA, dibaca dari vektor CVSS."""
+    if any(terbuka(t) and not t["cvss_vektor"] for t in temuan):
         return kosong("dampak pada aspek ini")
-    kena = [f"2.1.{n}" for n, t in enumerate(temuan, 1) if f"/{metrik}:N" not in t["cvss_vektor"]]
-    return f"Terdampak oleh temuan {', '.join(kena)}." if kena else "Tidak ada temuan yang berdampak pada aspek ini."
+    kena = [f"2.1.{n}" for n, t in enumerate(temuan, 1) if terbuka(t) and f"/{metrik}:N" not in t["cvss_vektor"]]
+    return f"Terdampak oleh temuan {', '.join(kena)}." if kena else "Tidak ada temuan terbuka yang berdampak pada aspek ini."
 
 
-def susun_pretest(
-    proyek: dict, scope: dict, temuan: list[dict], narasi: dict | None, dikirim: dict[int, date] | None = None
+def _status_perbaikan(temuan: list[dict]) -> str:
+    kolom = ["diperbaiki", "sebagian", "belum", None]
+    baris = []
+    for nama, isi in [*((s.capitalize(), [t for t in temuan if t["severity"] == s]) for s in SEVERITY), ("Total", temuan)]:
+        hasil = [t["retest"]["hasil"] if t.get("retest") else None for t in isi]
+        baris.append([nama, str(len(isi)), *(str(hasil.count(k)) for k in kolom)])
+    return tabel(["Severity", "Ditemukan", *NAMA_HASIL.values(), "Belum diuji ulang"], baris)
+
+
+def _ringkasan_temuan(temuan: list[dict], acuan: dict | None) -> list[str]:
+    grafik = lambda isi: "![Grafik temuan menurut severity](grafik:{})".format(  # noqa: E731
+        ",".join(str(n) for n in hitung_severity(isi).values())
+    )
+    diuji = [t["retest"]["tanggal"] for t in temuan if t.get("retest")]
+    if not diuji:
+        jumlah = hitung_severity(temuan)
+        return [
+            tabel([s.capitalize() for s in SEVERITY] + ["Total"], [[str(n) for n in jumlah.values()] + [str(len(temuan))]]),
+            grafik(temuan),
+            tabel(
+                ["No", "Judul", "Target", "Severity", "Status"],
+                [[f"2.1.{i}", sel(t["judul"]), sel(t["target"]), tingkat(t), "Open"] for i, t in enumerate(temuan, 1)],
+            ),
+        ]
+    info = [f"**Acuan:** Laporan Pretest versi {acuan['versi']}, disetujui {tanggal(acuan['tanggal'])}"] if acuan else []
+    return [
+        "\n".join([*info, f"**Retest terakhir:** {tanggal(date.fromisoformat(max(diuji)))}"]),
+        _status_perbaikan(temuan),
+        "Temuan yang masih terbuka menurut severity:",
+        grafik([t for t in temuan if terbuka(t)]),
+        tabel(
+            ["No", "Judul", "Target", "Severity", "Hasil retest", "Status"],
+            [
+                [f"2.1.{i}", sel(t["judul"]), sel(t["target"]), tingkat(t), hasil_retest(t), status_temuan(t)]
+                for i, t in enumerate(temuan, 1)
+            ],
+        ),
+    ]
+
+
+def susun_laporan(
+    proyek: dict,
+    scope: dict,
+    temuan: list[dict],
+    narasi: dict | None,
+    dikirim: dict[int, date] | None = None,
+    acuan: dict | None = None,
 ) -> str:
-    """temuan sudah terurut. narasi None (AI mati) menghasilkan bagian kosong bertanda untuk diisi TW."""
+    """temuan sudah terurut; retest dan final membawa kunci 'retest'. acuan: pretest yang disetujui (versi, tanggal,
+    temuan_ids). narasi None (AI mati) menghasilkan bagian kosong bertanda untuk diisi TW."""
     n, dikirim = narasi or {}, dikirim or {}
     rekomendasi = n.get("rekomendasi", {})
-    jumlah = hitung_severity(temuan)
+    diuji = sorted(t["retest"]["tanggal"] for t in temuan if t.get("retest"))
+    masih_terbuka = [(i, t) for i, t in enumerate(temuan, 1) if terbuka(t)]
+    ditemukan = lambda t: ("Pretest" if t["id"] in acuan["temuan_ids"] else "Retest (temuan baru)") if acuan else None  # noqa: E731
 
     def daftar(jenis: str) -> str:
         isi = [f"- {sel(i['nilai'])} ({i['tipe']})" for i in scope["items"] if i["jenis"] == jenis]
@@ -148,7 +230,8 @@ def susun_pretest(
             "### 1.2 Lokasi dan Jadwal Pekerjaan",
             tabel(
                 ["Kegiatan", "Mulai", "Selesai", "Lokasi"],
-                [["Pengujian", tanggal(scope["periode_mulai"]), tanggal(scope["periode_selesai"]), kosong("lokasi pengujian")]],
+                [["Pengujian", tanggal(scope["periode_mulai"]), tanggal(scope["periode_selesai"]), kosong("lokasi pengujian")]]
+                + ([["Retest", *(tanggal(date.fromisoformat(d)) for d in (diuji[0], diuji[-1])), kosong("lokasi retest")]] if diuji else []),
             ),
             "### 1.3 Penilaian Tingkat Risiko",
             tabel(["Tingkat", "Skor CVSS 4.0", "Arti", "Saran waktu perbaikan"], [list(t) for t in TINGKAT]),
@@ -156,19 +239,11 @@ def susun_pretest(
             TEKS_METHOD[proyek["method"]] + " Pengujian dilakukan manual oleh Red Team.",
             "- CVSS 4.0 untuk menghitung tingkat risiko\n- " + kosong("standar pengujian yang dipakai"),
             "### 1.5 Ringkasan Temuan",
-            tabel(
-                [s.capitalize() for s in SEVERITY] + ["Total"],
-                [[str(jumlah[s]) for s in SEVERITY] + [str(len(temuan))]],
-            ),
-            f"![Grafik temuan menurut severity](grafik:{','.join(str(jumlah[s]) for s in SEVERITY)})",
-            tabel(
-                ["No", "Judul", "Target", "Severity", "Status"],
-                [[f"2.1.{i}", sel(t["judul"]), sel(t["target"]), tingkat(t), "Open"] for i, t in enumerate(temuan, 1)],
-            ),
+            *_ringkasan_temuan(temuan, acuan),
             "## 2. DETAIL TEKNIS TEMUAN",
             "### 2.1 Detail Temuan",
             *[
-                _detail(i, t, rekomendasi.get(t["id"], {}).get("tindakan"), dikirim.get(t["id"]))
+                _detail(i, t, rekomendasi.get(t["id"], {}).get("tindakan"), dikirim.get(t["id"]), ditemukan(t))
                 for i, t in enumerate(temuan, 1)
             ],
             "## 3. REKOMENDASI",
@@ -176,13 +251,15 @@ def susun_pretest(
                 ["Prioritas", "Temuan", "Tindakan"],
                 [
                     [
-                        str(i),
+                        str(urut),
                         f"2.1.{i} {sel(t['judul'])}",
                         sel(rekomendasi[t["id"]]["singkat"]) if t["id"] in rekomendasi else kosong("tindakan singkat"),
                     ]
-                    for i, t in enumerate(temuan, 1)
+                    for urut, (i, t) in enumerate(masih_terbuka, 1)
                 ],
-            ),
+            )
+            if masih_terbuka
+            else "Tidak ada temuan terbuka dari ruang lingkup ini.",
             "## 4. KESIMPULAN",
             aman(n["kesimpulan"]) if n else kosong("kesimpulan 2-3 kalimat"),
             "Hasil ini berlaku untuk target, metode, dan periode yang tertulis di laporan ini.",

@@ -79,7 +79,7 @@ def _buat_tool(conn: psycopg.Connection, temuan: dict, keputusan: list[str]) -> 
     def baca_temuan(_: dict) -> str:
         isi = {k: temuan[k] for k in ("id", "judul", "target", "deskripsi", "langkah", "dampak", "saran", "severity")}
         isi["evidence"] = conn.execute(
-            "SELECT nama_file, keterangan FROM evidence WHERE temuan_id = %s ORDER BY id", (temuan_id,)
+            "SELECT nama_file, keterangan FROM evidence WHERE temuan_id = %s AND retest_id IS NULL ORDER BY id", (temuan_id,)
         ).fetchall()
         isi["komentar_sebelumnya"] = [
             k["isi"] for k in conn.execute("SELECT isi FROM komentar WHERE temuan_id = %s ORDER BY id", (temuan_id,))

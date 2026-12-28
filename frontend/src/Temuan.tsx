@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, GalatApi, type IsiTemuan, type ItemScope, type PenolakanScope, type Pengguna, type Peran, type Scope, type Severity, type Temuan } from './api'
 import { PilihCvss } from './Cvss'
+import { DaftarEvidence } from './Evidence'
+import { FormRetest, RiwayatRetest, StatusRetest } from './Retest'
 import { GagalMuat, Kosong, LabelSeverity, Memuat, PilihFile } from './komponen'
-import { NAMA_SEVERITY, pesanGalat } from './umum'
+import { NAMA_PERAN, NAMA_SEVERITY, pesanGalat } from './umum'
 
 const STATUS: Record<Temuan['status'], string> = {
   draft: 'Belum dikirim', dikirim: 'Menunggu pemeriksaan', perlu_perbaikan: 'Perlu perbaikan', diterima: 'Diterima',
@@ -180,6 +182,11 @@ function KartuTemuan({ temuan: t, peran, scope, buka, onUbah }: {
     kartu.current.scrollIntoView()
   }, [buka])
   const [mengubah, setMengubah] = useState(false)
+  const [mencatat, setMencatat] = useState(false)
+  const [balasan, setBalasan] = useState('')
+  const rt = peran === 'redteam'
+  const retest = t.retest ?? []
+  const alasanTerakhir = t.komentar.findLast((k) => k.jenis !== 'balasan')
   const [galat, setGalat] = useState<unknown>()
   const [info, setInfo] = useState('')
   const [sibuk, setSibuk] = useState('')
@@ -225,13 +232,12 @@ function KartuTemuan({ temuan: t, peran, scope, buka, onUbah }: {
       <summary>
         <span className="judul-temuan">#{t.id} {t.judul}</span> <LabelSeverity nilai={t.severity} /> <span className={`label ${t.status}`}>{STATUS[t.status]}</span>
         {t.di_luar_scope && <span className="label perlu_perbaikan">Di luar scope</span>}
+        <StatusRetest retest={retest} />
+        {t.komentar.length > 0 && <span className="keterangan">{t.komentar.length} komentar</span>}
       </summary>
       {t.penolakan_scope && <Penolakan data={t.penolakan_scope} />}
-      {t.komentar.length > 0 && (
-        <div className="peringatan">
-          <strong>Alasan dikembalikan</strong>
-          <ul>{t.komentar.map((k) => <li key={k.id}>{k.penulis}, {new Date(k.dibuat_pada).toLocaleString('id-ID')}: {k.isi}</li>)}</ul>
-        </div>
+      {t.status === 'perlu_perbaikan' && alasanTerakhir && (
+        <div className="peringatan"><strong>Dikembalikan {alasanTerakhir.penulis}</strong><p>{alasanTerakhir.isi}</p></div>
       )}
       {mengubah && bisaDiubah ? (
         <FormTemuan
@@ -251,7 +257,7 @@ function KartuTemuan({ temuan: t, peran, scope, buka, onUbah }: {
           </dl>
           <h3>Evidence</h3>
           {t.evidence.length === 0 ? <p>Belum ada evidence.</p> : (
-            <ul>{t.evidence.map((e) => <li key={e.id}><a href={`/api/evidence/${e.id}`} download>{e.nama_file}</a>{e.keterangan && `: ${e.keterangan}`}</li>)}</ul>
+            <DaftarEvidence daftar={t.evidence} disabled={!!sibuk} onHapus={bisaDiubah ? (e) => jalankan('Menghapus…', () => api(`/evidence/${e.id}`, 'DELETE')) : undefined} />
           )}
           {bisaDiubah && t.status === 'diterima' && <p className="peringatan">Temuan ini sudah diterima. Kalau isi atau evidence diubah, temuan harus dikirim dan diperiksa ulang.</p>}
           {bisaDiubah && (
@@ -262,6 +268,11 @@ function KartuTemuan({ temuan: t, peran, scope, buka, onUbah }: {
               <button className="sekunder" disabled={!!sibuk || !file}>Tambah evidence</button>
             </form>
           )}
+          {(retest.length > 0 || (rt && t.status === 'diterima')) && <h3>Retest</h3>}
+          <RiwayatRetest retest={retest} />
+          {rt && t.status === 'diterima' && !t.di_luar_scope && (mencatat
+            ? <FormRetest temuanId={t.id} accept={EKSTENSI} onBatal={() => setMencatat(false)} onSimpan={(baru) => { onUbah(baru); setMencatat(false) }} />
+            : <button className="sekunder" disabled={!!sibuk} onClick={() => setMencatat(true)}>Catat hasil retest</button>)}
           <Galat e={galat} />
           <div aria-live="polite">
             {sibuk && <Memuat teks={sibuk} />}
@@ -283,6 +294,24 @@ function KartuTemuan({ temuan: t, peran, scope, buka, onUbah }: {
             </form>
           )}
           {bisaDiterima && <button className="terima" disabled={!!sibuk} onClick={() => jalankan('Menyimpan…', () => api(`/temuan/${t.id}/terima`, 'POST'))}>Terima temuan</button>}
+          <section className="diskusi">
+            <h3>Komentar</h3>
+            {t.komentar.length > 0 && (
+              <ol>{t.komentar.map((k) => (
+                <li key={k.id}>
+                  <p><strong>{k.penulis}</strong> <span className="keterangan">{k.peran ? `${NAMA_PERAN[k.peran]}, ` : ''}{new Date(k.dibuat_pada).toLocaleString('id-ID')}</span>{k.jenis === 'alasan' && <span className="label perlu_perbaikan">Alasan dikembalikan</span>}</p>
+                  <p className="catatan">{k.isi}</p>
+                </li>
+              ))}</ol>
+            )}
+            <form onSubmit={async (e) => {
+              e.preventDefault()
+              if (await jalankan('Mengirim komentar…', () => api(`/temuan/${t.id}/komentar`, 'POST', { isi: balasan }))) setBalasan('')
+            }}>
+              <label>Tulis komentar<textarea rows={2} required maxLength={2000} value={balasan} onChange={(e) => setBalasan(e.target.value)} /></label>
+              <button className="sekunder" disabled={!!sibuk || !balasan.trim()}>Kirim komentar</button>
+            </form>
+          </section>
         </>
       )}
     </details>

@@ -157,6 +157,28 @@ function Tim({ proyek, sibuk, jalankan }: { proyek: DetailProyek; sibuk: boolean
   )
 }
 
+function UbahProyek({ proyek, sibuk, onSimpan, onBatal }: {
+  proyek: DetailProyek; sibuk: boolean; onSimpan: (isi: Pick<DetailProyek, 'nama' | 'method' | 'deadline'>) => void; onBatal: () => void
+}) {
+  const [isi, setIsi] = useState({ nama: proyek.nama, method: proyek.method, deadline: proyek.deadline })
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onSimpan(isi) }}>
+      <label>Nama proyek<input required maxLength={200} value={isi.nama} onChange={(e) => setIsi({ ...isi, nama: e.target.value })} /></label>
+      <label>Metode
+        <select value={isi.method} onChange={(e) => setIsi({ ...isi, method: e.target.value as Method })}>
+          {Object.entries(NAMA_METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </label>
+      <label>Deadline<input type="date" required value={isi.deadline} onChange={(e) => setIsi({ ...isi, deadline: e.target.value })} /></label>
+      <p className="keterangan">Kalau metode diganti, draf laporan harus dibuat ulang. Laporan yang sudah disetujui tidak berubah.</p>
+      <div className="aksi">
+        <button type="button" className="sekunder" onClick={onBatal}>Batal</button>
+        <button disabled={sibuk}>Simpan</button>
+      </div>
+    </form>
+  )
+}
+
 /** fokus: 'laporan' atau 'temuan/<id>', dari tautan antrean. */
 export function HalamanProyek({ id, pengguna, fokus }: { id: number; pengguna: Pengguna; fokus: string }) {
   const peran = pengguna.peran
@@ -169,6 +191,7 @@ export function HalamanProyek({ id, pengguna, fokus }: { id: number; pengguna: P
   const [membaca, setMembaca] = useState(false)
   const [teksScope, setTeksScope] = useState('')
   const [mengubah, setMengubah] = useState(false)
+  const [ubahData, setUbahData] = useState(false)
   // Laporan memengaruhi status proyek dan temuan; temuan memengaruhi laporan.
   const [laporanBerubah, setLaporanBerubah] = useState(0)
   const [temuanBerubah, setTemuanBerubah] = useState(0)
@@ -232,11 +255,18 @@ export function HalamanProyek({ id, pengguna, fokus }: { id: number; pengguna: P
       </div>
       <div className="dua-kolom">
       <aside className="kartu fakta">
+      {ubahData ? (
+        <UbahProyek proyek={proyek} sibuk={sibuk} onBatal={() => setUbahData(false)} onSimpan={async (isi) => {
+          if (await jalankan(() => api(`/proyek/${id}`, 'PUT', isi), 'Data proyek tersimpan.')) { setUbahData(false); setTemuanBerubah((n) => n + 1) }
+        }} />
+      ) : <>
       <dl className="ringkas">
         <div><dt>Perusahaan</dt><dd>{proyek.klien}</dd></div>
         <div><dt>Metode</dt><dd>{NAMA_METHOD[proyek.method]}</dd></div>
         <div><dt>Deadline</dt><dd>{tanggal(proyek.deadline)}</dd></div>
       </dl>
+      {pm && <button className="sekunder" onClick={() => setUbahData(true)}>Ubah data proyek</button>}
+      </>}
       {peran === 'redteam' && berlaku && !membuatTemuan && <button className="utama" onClick={() => setMembuatTemuan(true)}>Kirim temuan</button>}
       </aside>
       <div className="utama-proyek">

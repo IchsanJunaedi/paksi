@@ -15,6 +15,7 @@ MATRIKS = {
     ("GET", "/api/proyek"): (SEMUA, False),
     ("POST", "/api/proyek"): ({"pm"}, False),
     ("GET", "/api/proyek/{proyek_id}"): (SEMUA, True),
+    ("PUT", "/api/proyek/{proyek_id}"): ({"pm"}, True),
     ("POST", "/api/proyek/{proyek_id}/anggota"): ({"pm"}, True),
     ("POST", "/api/proyek/{proyek_id}/scope"): ({"pm"}, True),
     ("PUT", "/api/scope/{scope_id}"): ({"pm"}, True),
@@ -24,6 +25,9 @@ MATRIKS = {
     ("PUT", "/api/temuan/{temuan_id}"): ({"redteam"}, True),
     ("POST", "/api/temuan/{temuan_id}/kirim"): ({"redteam"}, True),
     ("POST", "/api/temuan/{temuan_id}/evidence"): ({"redteam"}, True),
+    ("POST", "/api/temuan/{temuan_id}/retest"): ({"redteam"}, True),
+    ("POST", "/api/temuan/{temuan_id}/komentar"): (SEMUA, True),
+    ("DELETE", "/api/evidence/{evidence_id}"): ({"redteam"}, True),
     ("POST", "/api/temuan/{temuan_id}/terima"): ({"tw"}, True),
     ("POST", "/api/temuan/{temuan_id}/kembalikan"): ({"tw"}, True),
     ("GET", "/api/evidence/{evidence_id}"): (SEMUA, True),
@@ -41,6 +45,8 @@ BADAN = {
     "/api/cvss": {"vektor": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"},
     "/api/klien": {"nama": "X"},
     "/api/proyek": {"klien_id": 1, "nama": "X", "method": "grey_box", "deadline": "2027-01-01"},
+    "/api/proyek/{proyek_id}": {"nama": "Diubah", "method": "grey_box", "deadline": "2027-01-01"},
+    "/api/temuan/{temuan_id}/komentar": {"isi": "Tidak berhak"},
     "/api/proyek/{proyek_id}/anggota": {"pengguna_ids": []},
     "/api/scope/{scope_id}": {**{k: v for k, v in DRAF.items() if not k.endswith("_kutipan")}, "items": ITEMS[:1]},
     "/api/scope/{scope_id}/setujui": {},
@@ -51,7 +57,7 @@ BADAN = {
     "/api/laporan/{laporan_id}": {"isi_markdown": "Diubah pihak lain"},
     "/api/laporan/{laporan_id}/kembalikan": {"alasan": "Tidak berhak"},
 }
-TABEL = "klien proyek anggota_proyek scope_versi scope_item temuan evidence komentar laporan laporan_temuan".split()
+TABEL = "klien proyek anggota_proyek scope_versi scope_item temuan evidence komentar retest laporan laporan_temuan".split()
 
 
 @pytest.fixture
@@ -75,6 +81,8 @@ def panggil(c, metode, jalur, bahan):
     if jalur.endswith(("/scope", "/evidence")):
         nama = "s.md" if jalur.endswith("/scope") else "a.png"
         return c.request(metode, url, files={"file": (nama, PNG)})
+    if jalur.endswith("/retest"):
+        return c.request(metode, url, files={"file": ("a.png", PNG)}, data={"hasil": "belum", "catatan": "Tidak berhak"})
     return c.request(metode, url, json=BADAN.get(jalur) if metode != "GET" else None)
 
 

@@ -16,7 +16,7 @@ from app.docx_laporan import buat_docx
 from app.pdf import buat_pdf
 from app.kuota import WIB, alasan_ai_gagal
 from app.proyek import PM, ambil_proyek, ambil_scope
-from app.susun_laporan import PENANDA_KOSONG, SEVERITY, susun_pretest, tanggal
+from app.susun_laporan import PENANDA_KOSONG, SEVERITY, susun_laporan, tanggal
 from app.temuan import TW, Alasan
 
 router = APIRouter(prefix="/api")
@@ -32,17 +32,43 @@ class IsiLaporan(BaseModel):
     isi_markdown: Annotated[str, StringConstraints(min_length=1, max_length=500_000)]
 
 
-def temuan_terkirim(conn: psycopg.Connection, proyek_id: int) -> list[dict]:
-    """Semua yang sudah dikirim Red Team dan masih di dalam scope, termasuk yang belum diterima."""
+def temuan_terkirim(conn: psycopg.Connection, proyek_id: int, jenis: str = "pretest") -> list[dict]:
+    """Semua yang sudah dikirim Red Team dan masih di dalam scope, termasuk yang belum diterima.
+    Untuk retest dan final, tiap temuan membawa hasil retest terakhirnya."""
     daftar = conn.execute(
         """SELECT t.id, t.judul, t.target, t.deskripsi, t.langkah, t.dampak, t.severity, t.cvss_vektor, t.saran,
                coalesce((SELECT jsonb_agg(jsonb_build_object('id', e.id, 'nama_file', e.nama_file,
                          'keterangan', e.keterangan) ORDER BY e.id)
-                         FROM evidence e WHERE e.temuan_id = t.id), '[]') AS evidence
+                         FROM evidence e WHERE e.temuan_id = t.id AND e.retest_id IS NULL), '[]') AS evidence,
+               (SELECT jsonb_build_object('id', r.id, 'hasil', r.hasil, 'catatan', r.catatan,
+                         'tanggal', to_char(r.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD'),
+                         'evidence', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'nama_file', e.nama_file,
+                                      'keterangan', e.keterangan) ORDER BY e.id), '[]')
+                                      FROM evidence e WHERE e.retest_id = r.id))
+                FROM retest r WHERE r.temuan_id = t.id ORDER BY r.id DESC LIMIT 1) AS retest
            FROM temuan t WHERE t.proyek_id = %s AND t.terkirim AND NOT t.di_luar_scope ORDER BY t.id""",
         (proyek_id,),
     ).fetchall()
+    if jenis == "pretest":
+        for t in daftar:
+            del t["retest"]
     return sorted(daftar, key=lambda t: SEVERITY.index(t["severity"]) if t["severity"] else len(SEVERITY))
+
+
+def ambil_method(conn: psycopg.Connection, proyek_id: int) -> str:
+    return conn.execute("SELECT method FROM proyek WHERE id = %s", (proyek_id,)).fetchone()["method"]
+
+
+def _acuan(conn: psycopg.Connection, proyek_id: int) -> dict | None:
+    """Laporan pretest terakhir yang disetujui, sebagai pembanding retest dan final."""
+    l = conn.execute(
+        """SELECT id, versi, disetujui_pada FROM laporan
+           WHERE proyek_id = %s AND jenis = 'pretest' AND status = 'disetujui' ORDER BY versi DESC LIMIT 1""",
+        (proyek_id,),
+    ).fetchone()
+    if l is None:
+        return None
+    return {"id": l["id"], "versi": l["versi"], "tanggal": l["disetujui_pada"].astimezone(WIB), "temuan_ids": set(_salinan(conn, l["id"]))}
 
 
 def _salinan(conn: psycopg.Connection, laporan_id: int) -> dict[int, dict]:
@@ -56,12 +82,14 @@ def _masalah(conn: psycopg.Connection, laporan: dict) -> list[str]:
     scope = ambil_scope(conn, laporan["proyek_id"], disetujui=True)
     if scope["id"] != laporan["scope_versi_id"]:
         masalah.append("Scope sudah berganti versi sejak draf dibuat. Generate ulang laporan.")
-    kini = {t["id"]: t for t in temuan_terkirim(conn, laporan["proyek_id"])}
+    if ambil_method(conn, laporan["proyek_id"]) != laporan["method"]:
+        masalah.append("Metode proyek berubah sejak draf dibuat. Generate ulang laporan.")
+    kini = {t["id"]: t for t in temuan_terkirim(conn, laporan["proyek_id"], laporan["jenis"])}
     salinan = _salinan(conn, laporan["id"])
     basi = [i for i, isi in salinan.items() if kini.get(i) != isi]
     if basi:
         nomor = ", ".join(f"#{i}" for i in sorted(basi))
-        masalah.append(f"Temuan {nomor} berubah atau ditarik sejak draf dibuat. Generate ulang laporan.")
+        masalah.append(f"Temuan {nomor} berubah, ditarik, atau diuji ulang sejak draf dibuat. Generate ulang laporan.")
     belum = conn.execute(
         "SELECT id FROM temuan WHERE id = ANY(%s) AND status <> 'diterima' ORDER BY id", ([i for i in salinan if i not in basi],)
     ).fetchall()
@@ -75,7 +103,7 @@ def _masalah(conn: psycopg.Connection, laporan: dict) -> list[str]:
 
 def _daftar(conn: psycopg.Connection, proyek_id: int, hanya_disetujui: bool = False) -> list[dict]:
     daftar = conn.execute(
-        """SELECT id, proyek_id, jenis, versi, scope_versi_id, isi_markdown, status, alasan_kembali, disetujui_pada
+        """SELECT id, proyek_id, jenis, versi, method, scope_versi_id, isi_markdown, status, alasan_kembali, disetujui_pada
            FROM laporan WHERE proyek_id = %s AND (NOT %s OR status = 'disetujui') ORDER BY id DESC""",
         (proyek_id, hanya_disetujui),
     ).fetchall()
@@ -85,7 +113,7 @@ def _daftar(conn: psycopg.Connection, proyek_id: int, hanya_disetujui: bool = Fa
         l["masalah"] = _masalah(conn, l) if aktif else []
         termuat = set(_salinan(conn, l["id"]))
         l["temuan_belum_masuk"] = (
-            [t["id"] for t in temuan_terkirim(conn, proyek_id) if t["id"] not in termuat] if aktif else []
+            [t["id"] for t in temuan_terkirim(conn, proyek_id, l["jenis"]) if t["id"] not in termuat] if aktif else []
         )
     return daftar
 
@@ -108,7 +136,7 @@ def _ubah_status_proyek(conn: psycopg.Connection, proyek_id: int, status: str) -
     conn.execute("UPDATE proyek SET status = %s WHERE id = %s", (status, proyek_id))
 
 
-def _bahan(conn: psycopg.Connection, proyek_id: int, tw: dict) -> tuple[dict, dict, list[dict]]:
+def _bahan(conn: psycopg.Connection, proyek_id: int, tw: dict, jenis: str) -> tuple[dict, dict, list[dict]]:
     """Dijalankan dengan proyek terkunci."""
     proyek = ambil_proyek(conn, proyek_id, tw)
     scope = ambil_scope(conn, proyek_id, disetujui=True)
@@ -116,9 +144,11 @@ def _bahan(conn: psycopg.Connection, proyek_id: int, tw: dict) -> tuple[dict, di
         raise HTTPException(422, "Laporan hanya bisa dibuat setelah scope disetujui.")
     if conn.execute("SELECT 1 FROM laporan WHERE proyek_id = %s AND status = 'diajukan'", (proyek_id,)).fetchone():
         raise HTTPException(409, "Laporan sedang diperiksa PM. Tunggu keputusannya dulu.")
-    temuan = temuan_terkirim(conn, proyek_id)
+    temuan = temuan_terkirim(conn, proyek_id, jenis)
     if not temuan:
         raise HTTPException(422, "Belum ada temuan yang dikirim Red Team.")
+    if jenis == "retest" and not any(t["retest"] for t in temuan):
+        raise HTTPException(422, "Belum ada hasil retest. Red Team perlu mencatatnya dulu di temuan yang diuji ulang.")
     return proyek, scope, temuan
 
 
@@ -129,7 +159,9 @@ def daftar_laporan(proyek_id: int, conn: Koneksi, pengguna: Pengguna):
     return _daftar(conn, proyek_id, hanya_disetujui=pengguna["peran"] == "redteam")
 
 
-def simpan_laporan(conn: psycopg.Connection, proyek: dict, scope: dict, temuan: list[dict], narasi: dict | None) -> int:
+def simpan_laporan(
+    conn: psycopg.Connection, proyek: dict, scope: dict, temuan: list[dict], narasi: dict | None, jenis: str = "pretest"
+) -> int:
     """Buat versi draf baru beserta salinan temuannya."""
     dikirim = {
         int(b["objek"].removeprefix("temuan:")): b["waktu"].astimezone(WIB)
@@ -138,11 +170,16 @@ def simpan_laporan(conn: psycopg.Connection, proyek: dict, scope: dict, temuan: 
             ([f"temuan:{t['id']}" for t in temuan],),
         )
     }
+    acuan = _acuan(conn, proyek["id"]) if jenis != "pretest" else None
     laporan_id = conn.execute(
-        """INSERT INTO laporan (proyek_id, jenis, versi, scope_versi_id, isi_markdown)
-           SELECT %s, 'pretest', coalesce(max(versi), 0) + 1, %s, %s
-           FROM laporan WHERE proyek_id = %s AND jenis = 'pretest' RETURNING id""",
-        (proyek["id"], scope["id"], susun_pretest(proyek, scope, temuan, narasi, dikirim), proyek["id"]),
+        """INSERT INTO laporan (proyek_id, jenis, versi, scope_versi_id, isi_markdown, laporan_acuan_id, nama_proyek, method)
+           SELECT %(proyek)s, %(jenis)s, coalesce(max(versi), 0) + 1, %(scope)s, %(isi)s, %(acuan)s, %(nama)s, %(method)s
+           FROM laporan WHERE proyek_id = %(proyek)s AND jenis = %(jenis)s RETURNING id""",
+        {
+            "proyek": proyek["id"], "jenis": jenis, "scope": scope["id"], "acuan": acuan and acuan["id"],
+            "isi": susun_laporan(proyek, scope, temuan, narasi, dikirim, acuan),
+            "nama": proyek["nama"], "method": proyek["method"],
+        },
     ).fetchone()["id"]
     for t in temuan:
         conn.execute(
@@ -155,26 +192,24 @@ def simpan_laporan(conn: psycopg.Connection, proyek: dict, scope: dict, temuan: 
 @router.post("/proyek/{proyek_id}/laporan/generate", status_code=201)
 def generate_laporan(proyek_id: int, data: Generate, conn: Koneksi, tw: TW):
     ambil_proyek(conn, proyek_id, tw)
-    if data.jenis != "pretest":
-        raise HTTPException(422, f"Laporan {data.jenis} belum tersedia.")
     kunci_proyek(conn, proyek_id)
-    proyek, scope, temuan = _bahan(conn, proyek_id, tw)
+    proyek, scope, temuan = _bahan(conn, proyek_id, tw, data.jenis)
     conn.commit()  # lepas kunci selama menunggu AI
 
     narasi = dikembalikan = None
     if data.pakai_ai:
-        narasi, dikembalikan = susun_narasi(conn, proyek, scope, temuan)
+        narasi, dikembalikan = susun_narasi(conn, proyek, scope, temuan, data.jenis)
     if dikembalikan:
         return {"ai_berhasil": True, "ai_pesan": None, "temuan_dikembalikan": dikembalikan, "laporan": _daftar(conn, proyek_id)}
 
     kunci_proyek(conn, proyek_id)
-    _, scope_kini, temuan_kini = _bahan(conn, proyek_id, tw)
-    if scope_kini["id"] != scope["id"] or temuan_kini != temuan:
+    proyek_kini, scope_kini, temuan_kini = _bahan(conn, proyek_id, tw, data.jenis)
+    if proyek_kini["method"] != proyek["method"] or scope_kini["id"] != scope["id"] or temuan_kini != temuan:
         raise HTTPException(409, "Temuan atau scope berubah saat laporan disusun. Coba generate lagi.")
-    laporan_id = simpan_laporan(conn, proyek, scope, temuan, narasi)
+    laporan_id = simpan_laporan(conn, proyek, scope, temuan, narasi, data.jenis)
     catat_audit(
         conn, f"pengguna:{tw['id']}", "generate_laporan", f"laporan:{laporan_id}",
-        {"pakai_ai": data.pakai_ai, "ai_berhasil": narasi is not None},
+        {"jenis": data.jenis, "pakai_ai": data.pakai_ai, "ai_berhasil": narasi is not None},
     )
     return {
         "ai_berhasil": narasi is not None,
@@ -229,14 +264,17 @@ def setujui_laporan(laporan_id: int, conn: Koneksi, pm: PM):
     return _daftar(conn, laporan["proyek_id"])
 
 
-def _depan(conn: psycopg.Connection, l: dict, proyek: dict, temuan_ids: list[int]) -> list[tuple[str, list[list[str]]]]:
+def _depan(
+    conn: psycopg.Connection, l: dict, proyek: dict, temuan_ids: list[int], retest_ids: list[int]
+) -> list[tuple[str, list[list[str]]]]:
     """Bagian sebelum isi laporan. Disusun saat diunduh dari audit, jadi selalu sesuai keadaan laporan."""
     wib = lambda t: tanggal(t.astimezone(WIB)) if t else "-"  # noqa: E731
     penguji = [
         p["nama"]
         for p in conn.execute(
-            "SELECT DISTINCT u.nama FROM temuan t JOIN pengguna u ON u.id = t.dibuat_oleh WHERE t.id = ANY(%s) ORDER BY u.nama",
-            (temuan_ids,),
+            """SELECT u.nama FROM temuan t JOIN pengguna u ON u.id = t.dibuat_oleh WHERE t.id = ANY(%s)
+               UNION SELECT u.nama FROM retest r JOIN pengguna u ON u.id = r.dibuat_oleh WHERE r.id = ANY(%s) ORDER BY nama""",
+            (temuan_ids, retest_ids),
         )
     ]
     diterima = conn.execute(
@@ -261,7 +299,7 @@ def _depan(conn: psycopg.Connection, l: dict, proyek: dict, temuan_ids: list[int
     return [
         ("DETAIL DOKUMEN", [
             ["Keterangan", "Isi"],
-            ["Nama dokumen", f"Laporan Pengujian Keamanan {proyek['nama']}"],
+            ["Nama dokumen", f"Laporan Pengujian Keamanan {l['nama_proyek']}"],
             ["Nomor dokumen", f"PAKSI-{l['proyek_id']}-{l['jenis'].upper()}-V{l['versi']}"],
             ["Klien", proyek["klien"]],
             ["Jenis laporan", l["jenis"].capitalize()],
@@ -298,7 +336,7 @@ def _bahan_unduhan(conn: psycopg.Connection, laporan_id: int, pengguna: dict) ->
         raise HTTPException(404, "Laporan tidak ditemukan.")
     proyek = ambil_proyek(conn, l["proyek_id"], pengguna)
     salinan = _salinan(conn, laporan_id)
-    evidence_ids = [e["id"] for t in salinan.values() for e in t["evidence"]]
+    evidence_ids = [e["id"] for t in salinan.values() for e in [*t["evidence"], *((t.get("retest") or {}).get("evidence", []))]]
     berkas = {
         e["id"]: config.FOLDER_UPLOAD / e["path"]
         for e in conn.execute("SELECT id, path FROM evidence WHERE id = ANY(%s)", (evidence_ids,))
@@ -306,10 +344,10 @@ def _bahan_unduhan(conn: psycopg.Connection, laporan_id: int, pengguna: dict) ->
     tgl = tanggal(l["disetujui_pada"].astimezone(WIB)) if l["disetujui_pada"] else "DRAF, belum disetujui PM"
     kop = [
         "LAPORAN PENGUJIAN KEAMANAN",
-        proyek["nama"],
+        l["nama_proyek"],
         f"{proyek['klien']}  |  Laporan {l['jenis'].capitalize()}  |  Versi {l['versi']}  |  {tgl}",
     ]
-    return l, _depan(conn, l, proyek, list(salinan)), berkas, kop
+    return l, _depan(conn, l, proyek, list(salinan), [t["retest"]["id"] for t in salinan.values() if t.get("retest")]), berkas, kop
 
 
 def _unduhan(l: dict, isi: bytes, tipe: str, akhiran: str) -> Response:

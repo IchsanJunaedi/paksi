@@ -141,7 +141,7 @@ def test_data_contoh(klien_http, conn, monkeypatch):
     c = klien_http
     conn.execute(
         """TRUNCATE klien, proyek, anggota_proyek, scope_versi, scope_item, temuan, evidence, komentar, laporan,
-           laporan_temuan, hasil_retest, audit_log RESTART IDENTITY"""
+           laporan_temuan, retest, audit_log RESTART IDENTITY"""
     )
     conn.commit()
     palsu = pasang_llm(monkeypatch)
@@ -166,6 +166,7 @@ def test_data_contoh(klien_http, conn, monkeypatch):
 
     menunggu, selesai = (next(p["id"] for p in daftar if p["status"] == s) for s in ("review_laporan", "selesai"))
     teks, baca = pdf(c, c.get(f"/api/proyek/{selesai}/laporan").json()[0]["id"])
-    assert "Klinik Contoh Sehat" in teks and sum(len(h.images) for h in baca.pages) == 3
+    assert "Klinik Contoh Sehat" in teks and "Laporan Final" in teks and "Closed" in teks
+    assert sum(len(h.images) for h in baca.pages) == 5  # grafik, dua bukti awal, dua bukti retest
     l = c.get(f"/api/proyek/{menunggu}/laporan").json()[0]
     assert l["masalah"] == [] and c.post(f"/api/laporan/{l['id']}/setujui").status_code == 200

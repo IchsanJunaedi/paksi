@@ -41,7 +41,7 @@ def test_cvss_dan_saran_masuk_laporan(klien_http):
     assert "| Skor CVSS 4.0 | 7.1 |" in isi and HIGH in isi
     assert "##### Rekomendasi\n\nPeriksa pemilik data di server." in isi
     assert "| Kerahasiaan | Terdampak oleh temuan 2.1.1. |" in isi
-    assert "| Integritas | Tidak ada temuan yang berdampak pada aspek ini. |" in isi
+    assert "| Integritas | Tidak ada temuan terbuka yang berdampak pada aspek ini. |" in isi
 
 
 TEKS = """Root: https://api.contoh.test

@@ -126,9 +126,8 @@ def test_hak_akses(klien_http):
     c = klien_http
     proyek_id, _ = siap(c)
     l = isi_penuh(c, generate(c, proyek_id).json()["laporan"][0])
-    for jenis in ("retest", "final"):
-        r = generate(c, proyek_id, jenis=jenis)
-        assert r.status_code == 422 and "belum tersedia" in r.json()["detail"]
+    r = generate(c, proyek_id, jenis="retest")
+    assert r.status_code == 422 and "Belum ada hasil retest" in r.json()["detail"]
     c.post(f"/api/laporan/{l['id']}/ajukan")
     for peran in ("tw", "redteam"):
         login(c, peran)

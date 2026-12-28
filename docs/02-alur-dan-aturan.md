@@ -9,6 +9,8 @@
 6. TW meminta draf laporan, mengedit, lalu mengajukan.
 7. PM menyetujui atau mengembalikan dengan alasan.
 8. Setelah disetujui, PDF bisa diunduh.
+9. Setelah klien memperbaiki, Red Team menguji ulang dan mencatat hasilnya di tiap temuan. Temuan baru bisa langsung dikirim tanpa PM mengisi scope lagi, selama targetnya di dalam scope.
+10. TW membuat laporan retest atau final. Urutannya bebas: dari pretest langsung ke final, lewat retest, atau final sejak awal.
 
 ## Status
 - Proyek: draft -> menunggu_scope -> berjalan -> review_laporan -> selesai
@@ -37,10 +39,17 @@
 - Red Team dan TW hanya melihat proyek yang di-assign kepadanya. PM melihat semua proyek.
 - PDF hanya bisa diunduh setelah laporan disetujui.
 - TW bisa mengunduh DOCX sejak draf. Perubahan di Word tidak kembali ke PAKSI; yang disetujui PM adalah isi di aplikasi.
-- Jenis laporan: pretest, retest, final. MVP hanya membuat pretest; dua lainnya ditolak dengan pesan "belum tersedia".
+- Jenis laporan: pretest, retest, final. Versinya dihitung per jenis. Laporan retest butuh minimal satu hasil retest.
+- Hasil retest hanya untuk temuan yang sudah diterima, wajib berisi catatan dan 1-5 bukti, dan tidak bisa diubah atau dihapus. Uji berikutnya dicatat sebagai retest baru; laporan memakai yang terakhir.
+- Temuan berstatus Closed hanya kalau retest terakhirnya "diperbaiki". Hasil sebagian, belum, atau belum diuji ulang tetap Open.
+- Laporan retest dan final membandingkan dengan pretest terakhir yang disetujui, kalau ada. Temuan yang tidak ada di pretest itu ditandai temuan baru.
+- Hasil retest baru membuat draf retest dan final harus dibuat ulang, tetapi tidak memengaruhi draf pretest.
+- Evidence bisa dihapus Red Team selama belum ada di laporan yang diajukan atau disetujui. Temuan yang sudah diterima turun ke perlu_perbaikan.
+- PM bisa mengubah nama, method, dan deadline proyek, kecuali saat ada laporan menunggu keputusannya. Kalau method berubah, draf laporan harus dibuat ulang. Laporan yang disetujui tetap memakai nama dan method lama.
+- Komentar di temuan tidak mengubah status temuan.
 - Laporan tidak bisa diajukan atau disetujui kalau ada temuannya yang berubah, turun status, atau menjadi di luar scope sejak draf dibuat. TW harus generate ulang.
 - Laporan yang sudah disetujui tidak bisa diubah. Perbaikan dibuat sebagai versi baru.
-- Laporan diajukan: proyek menjadi review_laporan. Dikembalikan: proyek kembali ke berjalan. Pretest disetujui: proyek menjadi selesai, dan kembali ke berjalan kalau nanti ada retest.
+- Laporan diajukan: proyek menjadi review_laporan. Dikembalikan: proyek kembali ke berjalan. Disetujui: proyek menjadi selesai, dan kembali ke berjalan kalau ada temuan baru dikirim atau hasil retest dicatat.
 - Susunan laporan mengikuti docs/template/. Tabel, scope, dan detail temuan disusun kode; AI hanya menulis draf ringkasan eksekutif, rekomendasi, dan kesimpulan. Kalau AI mati, bagian itu dikosongkan dan diisi TW. Rekomendasi di detail temuan memakai saran perbaikan Red Team kalau ada.
 - Semua sub judul selalu ada di laporan. Kategori OWASP, referensi, lokasi, dan standar pengujian diisi TW; laporan tidak bisa diajukan selama masih ada tanda `[Diisi Technical Writer: ...]`.
 - Saran waktu perbaikan di laporan: Critical 7 hari, High 14 hari, Medium 30 hari, Low 90 hari, Info opsional. Ini kebijakan PAKSI, bukan standar resmi.
